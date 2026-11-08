@@ -3,6 +3,7 @@ import { Mic, Loader2 } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 import { useLanguageStore } from '../../store/languageStore'
 import { useDictationStore } from '../../store/dictationStore'
+import { useAuthStore } from '../../store/authStore'
 import { useT } from '../../i18n/useT'
 import { applyCorrections, chordTracker, formatShortcut, learnCorrections, matchesShortcut, sameShortcut, vocabulary } from '../../lib/dictation'
 import type { Lang } from '../../i18n/translations'
@@ -159,6 +160,11 @@ export function Dictation() {
   const { t } = useT()
   const shortcut = useDictationStore((s) => s.shortcut)
   const shortcutLabel = formatShortcut(shortcut)
+  // Each person's own shortcut: the one signed in, never the one previewed.
+  const me = useAuthStore((s) => s.realUser?.id)
+  useEffect(() => {
+    useDictationStore.getState().loadShortcut()
+  }, [me])
 
   const [target, setTarget] = useState<HTMLElement | null>(null)
   const [phase, setPhaseState] = useState<Phase>('idle')

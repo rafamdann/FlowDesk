@@ -1,14 +1,27 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { supabase } from '../lib/supabaseClient'
-import { DEFAULT_SHORTCUT, type DictWord, type Shortcut } from '../lib/dictation'
+import { DEFAULT_SHORTCUT, isMac, type DictWord, type Shortcut } from '../lib/dictation'
+
+/** One shortcut per kind of keyboard: Ctrl on a PC is Cmd on a Mac. */
+const KEYBOARD = isMac ? 'mac' : 'pc'
 
 interface DictationState {
   /**
-   * Per device, not per account: Ctrl on Windows is Cmd on a Mac, so the
-   * same person may well want a different one on each.
+   * The signed-in person's own, for this kind of keyboard. Saved to their
+   * account (dictation_settings), so it follows them to any computer and
+   * whoever signs in next on this one gets theirs, not this.
    */
   shortcut: Shortcut
+  /** Whose shortcut is loaded, so a sign-in as someone else reloads it. */
+  owner: string | null
+  /** Theirs on the other kind of keyboard, kept when this one is saved. */
+  saved: Record<string, Shortcut>
+  /** This browser's copy per person, so the right one is there before the database answers. */
+  cache: Record<string, Shortcut>
+  /** From before shortcuts were per person; given to the first account to load here. */
+  shortcutFromDevice?: Shortcut
+  loadShortcut: () => Promise<void>
   setShortcut: (s: Shortcut) => void
 
   /** The team's shared dictionary. See the dictation_words migration. */
@@ -24,7 +37,49 @@ export const useDictationStore = create<DictationState>()(
   persist(
     (set, get) => ({
       shortcut: DEFAULT_SHORTCUT,
-      setShortcut: (shortcut) => set({ shortcut }),
+      owner: null,
+      saved: {},
+      cache: {},
+      loadShortcut: async () => {
+        const { data: auth } = await supabase.auth.getSession()
+        const owner = auth.session?.user.id ?? null
+        if (!owner) {
+          set({ owner: null, saved: {}, shortcut: DEFAULT_SHORTCUT })
+          return
+        }
+        const key = `${owner}:${KEYBOARD}`
+        // The one this computer had before shortcuts were per person goes to
+        // whoever loads first here, so nobody loses the one they set.
+        const legacy = get().shortcutFromDevice
+        if (legacy && !get().cache[key]) set((s) => ({ cache: { ...s.cache, [key]: legacy } }))
+        set({ owner, saved: {}, shortcutFromDevice: undefined, shortcut: get().cache[key] ?? DEFAULT_SHORTCUT })
+        const { data, error } = await supabase
+          .from('dictation_settings')
+          .select('shortcuts')
+          .eq('user_id', owner)
+          .maybeSingle()
+        // Before the migration has run: this browser's copy, as before.
+        if (error) return console.warn('[dictation] shortcut not saved to the account yet:', error.message)
+        if (get().owner !== owner) return
+        const saved = (data?.shortcuts ?? {}) as Record<string, Shortcut>
+        set({ saved })
+        if (saved[KEYBOARD]) {
+          set((s) => ({ shortcut: saved[KEYBOARD], cache: { ...s.cache, [key]: saved[KEYBOARD] } }))
+        } else if (get().cache[key]) {
+          // Nothing on the account yet: what they chose here goes up to it.
+          get().setShortcut(get().cache[key])
+        }
+      },
+      setShortcut: (shortcut) => {
+        const { owner, saved } = get()
+        if (!owner) return set({ shortcut })
+        const next = { ...saved, [KEYBOARD]: shortcut }
+        set((s) => ({ shortcut, saved: next, cache: { ...s.cache, [`${owner}:${KEYBOARD}`]: shortcut } }))
+        supabase
+          .from('dictation_settings')
+          .upsert({ user_id: owner, shortcuts: next, updated_at: new Date().toISOString() })
+          .then(({ error }) => error && console.warn('[dictation] could not save the shortcut:', error.message))
+      },
 
       words: [],
       loaded: false,
@@ -71,8 +126,15 @@ export const useDictationStore = create<DictationState>()(
     }),
     {
       name: 'flowdesk-dictation',
-      // Only the shortcut is this device's; the words live in the database.
-      partialize: (s) => ({ shortcut: s.shortcut }),
+      // Only the per-person copies; the words and the shortcuts themselves
+      // live in the database.
+      partialize: (s) => ({ cache: s.cache, shortcutFromDevice: s.shortcutFromDevice }),
+      version: 1,
+      // Version 0 kept one shortcut for the whole computer.
+      migrate: (old, version) => {
+        const prev = old as { shortcut?: Shortcut }
+        return version === 0 ? { cache: {}, shortcutFromDevice: prev?.shortcut } : (old as DictationState)
+      },
     },
   ),
 )

@@ -5,7 +5,7 @@ import { useT } from '../../i18n/useT'
 import { chordTracker, DEFAULT_SHORTCUT, formatShortcut, isMac, sameShortcut, shortcutFromEvent } from '../../lib/dictation'
 
 /**
- * Dictation's settings: the shortcut, which is this device's, and the
+ * Dictation's settings: the shortcut, which is each person's own, and the
  * dictionary, which is the whole team's. A tab of the Settings dialog.
  */
 export function DictationSettings() {
