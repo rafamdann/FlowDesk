@@ -160,10 +160,11 @@ export function Dictation() {
   const { t } = useT()
   const shortcut = useDictationStore((s) => s.shortcut)
   const shortcutLabel = formatShortcut(shortcut)
-  // Each person's own shortcut: the one signed in, never the one previewed.
-  const me = useAuthStore((s) => s.realUser?.id)
+  // Each person's own shortcut. While an owner previews someone, theirs, like
+  // everything else in the preview.
+  const me = useAuthStore((s) => s.currentUser?.id ?? null)
   useEffect(() => {
-    useDictationStore.getState().loadShortcut()
+    useDictationStore.getState().loadShortcut(me)
   }, [me])
 
   const [target, setTarget] = useState<HTMLElement | null>(null)

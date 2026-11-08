@@ -8,8 +8,9 @@ const KEYBOARD = isMac ? 'mac' : 'pc'
 
 interface DictationState {
   /**
-   * The signed-in person's own, for this kind of keyboard. Saved to their
-   * account (dictation_settings), so it follows them to any computer and
+   * The person's own, for this kind of keyboard: whoever the app is being
+   * used as, so an owner previewing someone sees and sets theirs. Saved to
+   * the account (dictation_settings), so it follows them to any computer and
    * whoever signs in next on this one gets theirs, not this.
    */
   shortcut: Shortcut
@@ -21,7 +22,7 @@ interface DictationState {
   cache: Record<string, Shortcut>
   /** From before shortcuts were per person; given to the first account to load here. */
   shortcutFromDevice?: Shortcut
-  loadShortcut: () => Promise<void>
+  loadShortcut: (userId: string | null) => Promise<void>
   setShortcut: (s: Shortcut) => void
 
   /** The team's shared dictionary. See the dictation_words migration. */
@@ -40,9 +41,7 @@ export const useDictationStore = create<DictationState>()(
       owner: null,
       saved: {},
       cache: {},
-      loadShortcut: async () => {
-        const { data: auth } = await supabase.auth.getSession()
-        const owner = auth.session?.user.id ?? null
+      loadShortcut: async (owner) => {
         if (!owner) {
           set({ owner: null, saved: {}, shortcut: DEFAULT_SHORTCUT })
           return
