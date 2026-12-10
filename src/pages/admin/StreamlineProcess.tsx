@@ -96,7 +96,8 @@ export function StreamlineProcess() {
       )}
 
       {/* One tab per client. The clients are fixed: no adding from here. */}
-      <div className="border-b border-border flex items-end mb-5 overflow-x-auto">
+      {/* No scrolling here: four tabs fit, and on a narrow window they wrap. */}
+      <div className="border-b border-border flex flex-wrap items-end mb-5">
         {clients.map((c) => (
           <button
             key={c.id}
@@ -234,45 +235,62 @@ function BatchFlow({
     {
       title: t('sl_step_date'),
       body: (
-        <div className="space-y-1.5">
-          <div className="flex items-stretch gap-1.5">
-            <div className="flex-1 min-w-0">
+        <div className="space-y-2">
+          {/* Dates it had before, greyed out, oldest first. */}
+          {(batch?.recordingHistory ?? []).map((h, i) => (
+            <p
+              key={i}
+              className="flex items-center justify-center gap-1.5 text-xs text-text-subtle"
+              title={t('sl_replacedOn').replace('{date}', format(parseISO(h.replacedAt), 'd MMM', dateLocale))}
+            >
+              <span className="line-through decoration-text-subtle/60">{format(parseISO(h.date), 'd MMM yyyy', dateLocale)}</span>
+              {h.approvedAt && <span className="text-[10px]">· {t('sl_wasApproved')}</span>}
+            </p>
+          ))}
+          {batch?.recordingDate && batch.recordingApprovedAt ? (
+            // Approved: one line, with the pencil to change it to a new date.
+            <div className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
+              <Check size={13} className="flex-shrink-0" />
+              <span className="truncate">
+                {t('sl_approvedDate').replace('{date}', format(parseISO(batch.recordingDate), 'd MMM yyyy', dateLocale))}
+              </span>
+              <DateField
+                asPencil
+                value={batch.recordingDate}
+                month={month}
+                onChange={(d) => {
+                  if (!d || d === batch.recordingDate) return
+                  // The approved date is kept, greyed out; the new one waits for approval.
+                  save({
+                    recordingHistory: [
+                      ...(batch.recordingHistory ?? []),
+                      { date: batch.recordingDate!, approvedAt: batch.recordingApprovedAt, replacedAt: new Date().toISOString() },
+                    ],
+                    recordingDate: d,
+                    recordingApprovedAt: null,
+                    recordingApprovedBy: null,
+                  })
+                }}
+              />
+            </div>
+          ) : (
+            <>
               <DateField
                 value={batch?.recordingDate ?? null}
                 month={month}
-                approved={!!batch?.recordingApprovedAt}
-                // A new date is a new date to approve.
                 onChange={(d) => save({ recordingDate: d, recordingApprovedAt: null, recordingApprovedBy: null })}
               />
-            </div>
-            {/* Approve: the tick beside the date. Approved, it is green; clicked again, it undoes. */}
-            <button
-              disabled={!batch?.recordingDate}
-              onClick={() =>
-                batch?.recordingApprovedAt
-                  ? save({ recordingApprovedAt: null, recordingApprovedBy: null })
-                  : save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })
-              }
-              className={`w-9 flex-shrink-0 flex items-center justify-center rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                batch?.recordingApprovedAt
-                  ? 'bg-success border-success text-white hover:bg-success/80'
-                  : 'border-primary/50 text-primary bg-surface hover:bg-primary hover:text-white'
-              }`}
-              title={
-                !batch?.recordingDate
-                  ? t('sl_setDateFirst')
-                  : batch?.recordingApprovedAt
-                    ? t('sl_undoApproval')
-                    : t('sl_approveDate')
-              }
-            >
-              <Check size={15} strokeWidth={2.5} />
-            </button>
-          </div>
-          {batch?.recordingApprovedAt && (
-            <p className="text-center text-[11px] font-medium text-success">
-              {t('sl_approvedOn').replace('{date}', format(parseISO(batch.recordingApprovedAt), 'd MMM', dateLocale))}
-            </p>
+              {/* The tick, under the date: clicked, it becomes "Approved {date}". */}
+              <button
+                disabled={!batch?.recordingDate}
+                onClick={() => save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-600/50 bg-surface text-xs font-medium text-emerald-700 hover:bg-emerald-600 hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-surface disabled:hover:text-emerald-700"
+                title={batch?.recordingDate ? undefined : t('sl_setDateFirst')}
+              >
+                <Check size={13} strokeWidth={2.5} />
+                {t('sl_markApproved')}
+              </button>
+            </>
           )}
         </div>
       ),
@@ -470,7 +488,8 @@ const VIDEO_STATE_LABEL: Record<VideoState, TranslationKey> = {
 /** A video's editing notes, when it has any: a small mark with the count. */
 function NotesMark({ videoId }: { videoId: string }) {
   const { t } = useT()
-  const count = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === videoId).length)
+  // Open notes only: once every note is resolved, the mark goes.
+  const count = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === videoId && !f.resolvedAt).length)
   if (!count) return null
   return (
     <span className="flex items-center gap-0.5 text-[10px] text-text-muted flex-shrink-0" title={t('sl_feedback')}>
@@ -520,8 +539,15 @@ function StepPanel({
  * browser's. Monday first; every day is a working day, so none is greyed.
  */
 function DateField({
-  value, month, approved, onChange,
-}: { value: string | null; month: string; approved?: boolean; onChange: (date: string | null) => void }) {
+  value, month, approved, asPencil, onChange,
+}: {
+  value: string | null
+  month: string
+  approved?: boolean
+  /** Opened from a small pencil (to change a date already approved) instead of a box. */
+  asPencil?: boolean
+  onChange: (date: string | null) => void
+}) {
   const { t, dateLocale } = useT()
   const selected = value ? parseISO(value) : null
   // With no date yet, the calendar opens on the batch's own month.
@@ -583,6 +609,17 @@ function DateField({
 
   return (
     <>
+      {asPencil ? (
+        <button
+          ref={button}
+          type="button"
+          onClick={toggle}
+          className="p-1 -my-1 rounded text-emerald-700/70 hover:text-emerald-900 hover:bg-emerald-100 flex-shrink-0"
+          title={t('sl_changeDate')}
+        >
+          <Pencil size={11} />
+        </button>
+      ) : (
       <button
         ref={button}
         type="button"
@@ -596,6 +633,7 @@ function DateField({
           {selected ? format(selected, 'EEE, d MMM yyyy', dateLocale) : t('sl_chooseDate')}
         </span>
       </button>
+      )}
       {open && at && (
         <div
           ref={panel}
@@ -809,7 +847,7 @@ function VideoDialog({
   video, number, reference, onClose,
 }: { video: StreamlineVideo; number: number; reference: string | null; onClose: () => void }) {
   const { t, dateLocale } = useT()
-  const { setApproval, addFeedback, setRejected, setVideoUrl } = useStreamlineStore()
+  const { setApproval, addFeedback, setRejected, setVideoUrl, setNoteResolved } = useStreamlineStore()
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
   const [editingLink, setEditingLink] = useState(false)
@@ -989,12 +1027,37 @@ function VideoDialog({
           {feedback.length === 0 ? (
             <p className="text-xs text-text-subtle">{t('sl_noFeedback')}</p>
           ) : (
-            feedback.map((f) => (
-              <div key={f.id} className="px-3 py-2 rounded-lg bg-surface-2">
-                <p className="text-[11px] text-text-subtle mb-0.5">
-                  {nameOf(f.authorId)} · {format(parseISO(f.createdAt), 'd MMM HH:mm', dateLocale)}
+            // Open notes first, then the resolved ones, faded, each in the order written.
+            [...feedback.filter((f) => !f.resolvedAt), ...feedback.filter((f) => f.resolvedAt)].map((f) => (
+              <div
+                key={f.id}
+                className={`group px-3 py-2 rounded-lg ${f.resolvedAt ? 'bg-surface-2/50 opacity-60' : 'bg-surface-2'}`}
+              >
+                <div className="flex items-center gap-2 mb-0.5">
+                  <p className="flex-1 min-w-0 text-[11px] text-text-subtle truncate">
+                    {nameOf(f.authorId)} · {format(parseISO(f.createdAt), 'd MMM HH:mm', dateLocale)}
+                    {f.resolvedAt && (
+                      <span className="ml-1.5 inline-flex items-center gap-0.5 text-emerald-700 font-medium">
+                        <Check size={10} />
+                        {t('sl_noteResolved')}
+                      </span>
+                    )}
+                  </p>
+                  <button
+                    onClick={() => setNoteResolved(f.id, !f.resolvedAt)}
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium flex-shrink-0 transition-colors ${
+                      f.resolvedAt
+                        ? 'text-text-muted hover:bg-surface hover:text-text-main'
+                        : 'text-emerald-700 hover:bg-emerald-50'
+                    }`}
+                  >
+                    {f.resolvedAt ? <Undo2 size={11} /> : <Check size={11} />}
+                    {f.resolvedAt ? t('sl_noteReopen') : t('sl_noteResolve')}
+                  </button>
+                </div>
+                <p className={`text-sm whitespace-pre-wrap ${f.resolvedAt ? 'text-text-muted line-through decoration-text-subtle/40' : 'text-text-main'}`}>
+                  {f.body}
                 </p>
-                <p className="text-sm text-text-main whitespace-pre-wrap">{f.body}</p>
               </div>
             ))
           )}

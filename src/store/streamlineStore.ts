@@ -116,6 +116,8 @@ export interface StreamlineBatch {
   recordingDate: string | null
   recordingApprovedAt: string | null
   recordingApprovedBy: string | null
+  /** Earlier recording dates, oldest first: each replaced by the next. */
+  recordingHistory: RecordingHistoryEntry[]
   contentPlanUrl: string | null
   editPlanUrl: string | null
   /** The Google Drive folder with the batch's finished videos. */
@@ -149,16 +151,28 @@ export interface StreamlineVideo {
   externalApprovedBy: string | null
 }
 
+export interface RecordingHistoryEntry {
+  date: string
+  approvedAt: string | null
+  replacedAt: string
+}
+
 export interface StreamlineFeedback {
   id: string
   videoId: string
   authorId: string | null
   body: string
   createdAt: string
+  /** Dealt with: kept in the thread, faded, and no longer counted. */
+  resolvedAt: string | null
+  resolvedBy: string | null
 }
 
 export type BatchPatch = Partial<
-  Pick<StreamlineBatch, 'recordingDate' | 'recordingApprovedAt' | 'recordingApprovedBy' | 'contentPlanUrl' | 'editPlanUrl' | 'driveUrl'>
+  Pick<
+    StreamlineBatch,
+    'recordingDate' | 'recordingApprovedAt' | 'recordingApprovedBy' | 'recordingHistory' | 'contentPlanUrl' | 'editPlanUrl' | 'driveUrl'
+  >
 >
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -218,6 +232,7 @@ const toBatch = (r: any): StreamlineBatch => ({
   recordingDate: r.recording_date,
   recordingApprovedAt: r.recording_approved_at,
   recordingApprovedBy: r.recording_approved_by,
+  recordingHistory: Array.isArray(r.recording_history) ? r.recording_history : [],
   contentPlanUrl: r.content_plan_url,
   editPlanUrl: r.edit_plan_url,
   driveUrl: r.drive_url,
@@ -242,6 +257,8 @@ const toFeedback = (r: any): StreamlineFeedback => ({
   authorId: r.author_id,
   body: r.body,
   createdAt: r.created_at,
+  resolvedAt: r.resolved_at ?? null,
+  resolvedBy: r.resolved_by ?? null,
 })
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -249,6 +266,7 @@ const batchColumns: Record<keyof BatchPatch, string> = {
   recordingDate: 'recording_date',
   recordingApprovedAt: 'recording_approved_at',
   recordingApprovedBy: 'recording_approved_by',
+  recordingHistory: 'recording_history',
   contentPlanUrl: 'content_plan_url',
   editPlanUrl: 'edit_plan_url',
   driveUrl: 'drive_url',
@@ -403,6 +421,8 @@ interface StreamlineState {
   reloadVideos: (batchId: string) => Promise<void>
   setApproval: (videoId: string, kind: 'internal' | 'external', approved: boolean) => Promise<void>
   addFeedback: (videoId: string, body: string) => Promise<void>
+  /** Marks an editing note resolved, or opens it again. */
+  setNoteResolved: (id: string, resolved: boolean) => Promise<void>
   updateClient: (id: string, patch: ClientPatch) => Promise<void>
   /** The batch's plan with its 8 video rows, made on first open. */
   openPlan: (clientId: string, month: string, half: 1 | 2) => Promise<string | null>
@@ -610,6 +630,18 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
         .single()
       if (error || !data) return fail('could not add the feedback', error?.message ?? 'no row')
       set((s) => ({ feedback: [...s.feedback, toFeedback(data)] }))
+    },
+
+    setNoteResolved: async (id, resolved) => {
+      const prev = get().feedback
+      const at = resolved ? new Date().toISOString() : null
+      const by = resolved ? me() : null
+      set({ feedback: prev.map((f) => (f.id === id ? { ...f, resolvedAt: at, resolvedBy: by } : f)) })
+      const { error } = await supabase.from('streamline_feedback').update({ resolved_at: at, resolved_by: by }).eq('id', id)
+      if (error) {
+        set({ feedback: prev })
+        fail('could not save the note', error.message)
+      }
     },
 
     updateClient: async (id, patch) => {
