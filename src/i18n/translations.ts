@@ -82,6 +82,7 @@ const en = {
   nav_myTasks: 'My Tasks',
   nav_toolbox: 'Toolbox',
   nav_guidelines: 'Guidelines',
+  nav_extras: 'Extras',
 
   // Overview
   overview_totalEmployees: 'Total Employees',
@@ -924,6 +925,7 @@ const pt: typeof en = {
   nav_myTasks: 'Minhas Tarefas',
   nav_toolbox: 'Ferramentas',
   nav_guidelines: 'Diretrizes',
+  nav_extras: 'Extras',
 
   // Overview
   overview_totalEmployees: 'Total de Funcionários',

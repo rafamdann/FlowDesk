@@ -4,7 +4,8 @@ import {
   NotebookPen,
   ListTodo, Users, Info, FolderOpen, CalendarDays,
   CheckSquare, Wrench, BookOpen, Building2, MessageCircle, MessageSquare, StickyNote, Sparkles,
-  LogOut, Menu, X, ChevronLeft, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings
+  LogOut, Menu, X, ChevronLeft, ChevronDown, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings,
+  LayoutGrid,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useProjectStore } from '../../store/projectStore'
@@ -36,44 +37,49 @@ export function Sidebar() {
   )
 
   // The project's own tabs live in its header; the sidebar carries the tabs
-  // themselves so they're reachable from anywhere inside the project.
-  const adminNav = activeProjectId
-    ? [
-        { to: `/admin/projects/${activeProjectId}/todos`, label: t('nav_todos'), icon: <ListTodo size={18} /> },
-        { to: `/admin/projects/${activeProjectId}/resources`, label: t('nav_resources'), icon: <FolderOpen size={18} /> },
-        { to: `/admin/projects/${activeProjectId}/calendar`, label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
-        { to: `/admin/projects/${activeProjectId}/employees`, label: t('nav_employees'), icon: <Users size={18} /> },
-        { to: `/admin/projects/${activeProjectId}/notes`, label: t('nav_notes'), icon: <StickyNote size={18} /> },
-        // Inside the project, so opening chat does not leave it.
-        { to: `/admin/projects/${activeProjectId}/chat`, label: t('nav_chat'), icon: <MessageSquare size={18} /> },
-      ]
+  // themselves so they're reachable from anywhere inside the project. The main
+  // list is the work itself; the rest sits in Extras, and chat and the
+  // guidelines live in the footer beside the bell and settings.
+  type NavItem = { to: string; label: string; icon: React.ReactNode }
+  const isAdmin = currentUser?.role === 'admin'
+  const projectBase = `/admin/projects/${activeProjectId}`
+
+  const mainNav: NavItem[] = isAdmin
+    ? activeProjectId
+      ? [
+          { to: `${projectBase}/todos`, label: t('nav_todos'), icon: <ListTodo size={18} /> },
+          { to: `${projectBase}/calendar`, label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
+          { to: `${projectBase}/employees`, label: t('nav_employees'), icon: <Users size={18} /> },
+        ]
+      : [{ to: '/admin/projects', label: t('nav_projects'), icon: <Building2 size={18} /> }]
     : [
-        { to: '/admin/projects', label: t('nav_projects'), icon: <Building2 size={18} /> },
-        { to: '/admin/chat', label: t('nav_chat'), icon: <MessageSquare size={18} /> },
+        { to: '/employee/tasks', label: t('nav_myTasks'), icon: <CheckSquare size={18} /> },
+        { to: '/employee/work-log', label: t('nav_workLog'), icon: <NotebookPen size={18} /> },
+        { to: '/employee/todos', label: t('nav_todos'), icon: <ListTodo size={18} /> },
+        { to: '/employee/calendar', label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
       ]
 
-  // The same tabs the managers get inside a project, plus the employee's own
-  // assigned work. Todos, resources and notes are their side of the project:
-  // their own lists and board, and the project's files.
-  const employeeNav = [
-    { to: '/employee/tasks', label: t('nav_myTasks'), icon: <CheckSquare size={18} /> },
-    { to: '/employee/work-log', label: t('nav_workLog'), icon: <NotebookPen size={18} /> },
-    { to: '/employee/todos', label: t('nav_todos'), icon: <ListTodo size={18} /> },
-    { to: '/employee/resources', label: t('nav_resources'), icon: <FolderOpen size={18} /> },
-    { to: '/employee/calendar', label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
-    { to: '/employee/notes', label: t('nav_notes'), icon: <StickyNote size={18} /> },
-    { to: '/employee/chat', label: t('nav_chat'), icon: <MessageSquare size={18} /> },
-    { to: '/employee/toolbox', label: t('nav_toolbox'), icon: <Wrench size={18} /> },
-    { to: '/employee/guidelines', label: t('nav_guidelines'), icon: <BookOpen size={18} /> },
-  ]
+  // WhatsApp and Claude join these at the end of the folder.
+  const extrasNav: NavItem[] = isAdmin
+    ? activeProjectId
+      ? [
+          { to: `${projectBase}/resources`, label: t('nav_resources'), icon: <FolderOpen size={18} /> },
+          { to: `${projectBase}/notes`, label: t('nav_notes'), icon: <StickyNote size={18} /> },
+        ]
+      : []
+    : [
+        { to: '/employee/resources', label: t('nav_resources'), icon: <FolderOpen size={18} /> },
+        { to: '/employee/notes', label: t('nav_notes'), icon: <StickyNote size={18} /> },
+        { to: '/employee/toolbox', label: t('nav_toolbox'), icon: <Wrench size={18} /> },
+      ]
+
+  // Inside a project, chat stays inside it, so opening it does not leave it.
+  const chatTo = isAdmin ? (activeProjectId ? `${projectBase}/chat` : '/admin/chat') : '/employee/chat'
+  const guidelinesTo = isAdmin ? null : '/employee/guidelines'
 
   // Live, so a message arriving while you are on another tab shows up on the
-  // Chat tab without a reload.
+  // chat button without a reload.
   const unreadChats = useChatStore((s) => s.totalUnread())
-
-  const navItems = (currentUser?.role === 'admin' ? adminNav : employeeNav).map((item) =>
-    item.to.endsWith('/chat') ? { ...item, badge: unreadChats } : item
-  )
 
   const handleLogout = () => {
     logout()
@@ -92,6 +98,29 @@ export function Sidebar() {
 
   // Either docked view covers the page, so both suppress the route's highlight.
   const nativeTabOpen = whatsappDocked || claudeDocked
+
+  // ─── Extras folder ────────────────────────────────────────────────────────
+  // Remembered between visits, like the collapsed rail. It opens by itself
+  // when what you are looking at is inside it, so the lit tab is never hidden.
+  const [extrasOpen, setExtrasOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('flowdesk:extrasOpen') === '1'
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem('flowdesk:extrasOpen', extrasOpen ? '1' : '0')
+    } catch {
+      // Not being able to save it is not worth failing over.
+    }
+  }, [extrasOpen])
+  const extrasActive =
+    nativeTabOpen || extrasNav.some((item) => location.pathname.startsWith(item.to))
+  useEffect(() => {
+    if (extrasActive) setExtrasOpen(true)
+  }, [extrasActive])
 
   useEffect(
     () => onWhatsappState(({ open, mode }) => setWhatsappDocked(open && mode === 'dock')),
@@ -151,6 +180,40 @@ export function Sidebar() {
     // immediately after they opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname])
+
+  // One tab in the list. A plain function for the same reason as below.
+  const renderNavItem = (item: NavItem, mini: boolean) => (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      onClick={() => {
+        setMobileOpen(false)
+        leaveNativeTabs()
+      }}
+      // Collapsed, the label only exists as a tooltip.
+      title={mini ? item.label : undefined}
+      className={({ isActive }) =>
+        // While a docked view is covering the page it is the selected tab, so
+        // the route's own tab must not stay lit as well.
+        `flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
+          mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
+        } ${
+          isActive && !nativeTabOpen
+            ? 'bg-primary text-white'
+            : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
+        }`
+      }
+    >
+      {item.icon}
+      {!mini && item.label}
+    </NavLink>
+  )
+
+  // A footer button that is a page: chat and the guidelines.
+  const footerLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `relative w-9 h-9 flex items-center justify-center rounded-lg transition-colors ${
+      isActive && !nativeTabOpen ? 'bg-primary text-white' : 'text-text-muted hover:bg-surface-2'
+    }`
 
   // A plain function, not a component: it closes over local state, and
   // remounting it on every render would drop focus and animation state.
@@ -237,126 +300,144 @@ export function Sidebar() {
 
       {/* Nav */}
       <nav className={`flex-1 py-4 space-y-0.5 overflow-y-auto ${mini ? 'px-2' : 'px-3'}`}>
-        {navItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            onClick={() => {
-              setMobileOpen(false)
-              leaveNativeTabs()
-            }}
-            // Collapsed, the label only exists as a tooltip.
-            title={mini ? item.label : undefined}
-            className={({ isActive }) =>
-              // While a docked view is covering the page it is the selected
-              // tab, so the route's own tab must not stay lit as well —
-              // otherwise two tabs look active at once.
-              `flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
-                mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
-              } ${
-                isActive && !nativeTabOpen
-                  ? 'bg-primary text-white'
-                  : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
-              }`
+        {mainNav.map((item) => renderNavItem(item, mini))}
+
+        {/* Extras: everything that is not the day's work, in a folder that
+            opens in place. Collapsed to the rail, its icons stack under the
+            folder on a tinted strip so it is clear they belong to it. */}
+        <button
+          onClick={() => setExtrasOpen((v) => !v)}
+          aria-expanded={extrasOpen}
+          title={mini ? t('nav_extras') : undefined}
+          className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
+            mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
+          } ${
+            extrasActive && !extrasOpen
+              ? 'bg-surface-2 text-text-main'
+              : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
+          }`}
+        >
+          <LayoutGrid size={18} />
+          {!mini && t('nav_extras')}
+          {!mini && (
+            <ChevronDown
+              size={14}
+              className={`ml-auto transition-transform duration-150 ${extrasOpen ? '' : '-rotate-90'}`}
+            />
+          )}
+        </button>
+
+        {extrasOpen && (
+          <div
+            className={
+              mini
+                ? 'rounded-lg bg-surface-2/70 py-0.5 space-y-0.5'
+                : 'ml-4 pl-2 border-l border-border space-y-0.5'
             }
           >
-            {/* Collapsed, the badge rides the icon; expanded, it sits at the
-                end of the row where a count belongs. */}
-            {mini && 'badge' in item && (item.badge ?? 0) > 0 ? (
-              <span className="relative">
-                {item.icon}
-                <span className="absolute -top-1.5 -right-1.5 min-w-[15px] h-[15px] bg-danger text-white text-[9px] font-bold rounded-full flex items-center justify-center px-0.5">
-                  {(item.badge ?? 0) > 9 ? '9+' : item.badge}
-                </span>
-              </span>
-            ) : (
-              item.icon
-            )}
-            {!mini && item.label}
-            {!mini && 'badge' in item && (item.badge ?? 0) > 0 && (
-              <span className="ml-auto min-w-[18px] h-[18px] bg-danger text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1">
-                {(item.badge ?? 0) > 99 ? '99+' : item.badge}
-              </span>
-            )}
-          </NavLink>
-        ))}
+            {extrasNav.map((item) => renderNavItem(item, mini))}
 
-        {/* Below the other tabs, since it is a tool rather than part of the
-            project's data. Desktop app only, a browser cannot embed it. */}
-        {/* Both tabs, for everybody. They used to render only when the shell
-            could dock them, which is desktop-only — so anyone on the web app,
-            which is most of the employees, had no WhatsApp or Claude at all.
-            The tabs are there for them now and open in a browser tab instead:
-            neither site can be framed, so docking is genuinely impossible on
-            the web, but "opens in a tab" beats "is not there". */}
-        <button
-          onClick={() => {
-            setMobileOpen(false)
-            if (!whatsappAvailable) {
-              // No number: this opens WhatsApp itself, not a conversation.
-              openWhatsapp()
-              return
-            }
-            // One native view at a time: leaving the other open docked both
-            // and the one behind became a side panel.
-            setClaudeTab(false)
-            // Always open, never toggle: a tab does not deselect itself when
-            // you click it again. You leave by picking another tab.
-            setWhatsappTab(true)
-          }}
-          title={mini ? 'WhatsApp' : undefined}
-          className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
-            mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
-          } ${
-            whatsappDocked
-              ? 'bg-[#25d366] text-white'
-              : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
-          }`}
-        >
-          <MessageCircle size={18} />
-          {!mini && 'WhatsApp'}
-          {/* Says it is leaving the app, so a new tab is not a surprise. */}
-          {!mini && !whatsappAvailable && (
-            <ExternalLink size={12} className="ml-auto opacity-50" />
-          )}
-        </button>
+            <button
+              onClick={() => {
+                setMobileOpen(false)
+                if (!whatsappAvailable) {
+                  // No number: this opens WhatsApp itself, not a conversation.
+                  openWhatsapp()
+                  return
+                }
+                // One native view at a time: leaving the other open docked both
+                // and the one behind became a side panel.
+                setClaudeTab(false)
+                // Always open, never toggle: a tab does not deselect itself when
+                // you click it again. You leave by picking another tab.
+                setWhatsappTab(true)
+              }}
+              title={mini ? 'WhatsApp' : undefined}
+              className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
+                mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
+              } ${
+                whatsappDocked
+                  ? 'bg-[#25d366] text-white'
+                  : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
+              }`}
+            >
+              <MessageCircle size={18} />
+              {!mini && 'WhatsApp'}
+              {/* Says it is leaving the app, so a new tab is not a surprise. */}
+              {!mini && !whatsappAvailable && (
+                <ExternalLink size={12} className="ml-auto opacity-50" />
+              )}
+            </button>
 
-        <button
-          onClick={() => {
-            setMobileOpen(false)
-            if (!claudeAvailable) {
-              openClaude()
-              return
-            }
-            setWhatsappTab(false)
-            setClaudeTab(true)
-          }}
-          title={mini ? 'Claude' : undefined}
-          className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
-            mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
-          } ${
-            claudeDocked
-              ? 'bg-[#d97757] text-white'
-              : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
-          }`}
-        >
-          <Sparkles size={18} />
-          {!mini && 'Claude'}
-          {!mini && !claudeAvailable && (
-            <ExternalLink size={12} className="ml-auto opacity-50" />
-          )}
-        </button>
+            <button
+              onClick={() => {
+                setMobileOpen(false)
+                if (!claudeAvailable) {
+                  openClaude()
+                  return
+                }
+                setWhatsappTab(false)
+                setClaudeTab(true)
+              }}
+              title={mini ? 'Claude' : undefined}
+              className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
+                mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
+              } ${
+                claudeDocked
+                  ? 'bg-[#d97757] text-white'
+                  : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
+              }`}
+            >
+              <Sparkles size={18} />
+              {!mini && 'Claude'}
+              {!mini && !claudeAvailable && (
+                <ExternalLink size={12} className="ml-auto opacity-50" />
+              )}
+            </button>
+          </div>
+        )}
       </nav>
 
       {/* Notifications + language + user */}
       <div className={`border-t border-border py-3 space-y-2 ${mini ? 'px-2' : 'px-3'}`}>
-        {/* Bell, language and settings as one row of icons, so the footer
+        {/* Bell, chat, guidelines, language and settings as one row of icons, so the footer
             takes as little height from the tabs above it as it can. On the
             collapsed rail there is no room across, so they stack. The bell
             opens upwards and to the right, or it would fall off the bottom of
             the window from this far down the sidebar. */}
         <div className={`flex items-center gap-1 ${mini ? 'flex-col' : 'px-1'}`}>
           <NotificationBell panelClass="left-0 bottom-full mb-2" />
+          <NavLink
+            to={chatTo}
+            onClick={() => {
+              setMobileOpen(false)
+              leaveNativeTabs()
+            }}
+            className={footerLinkClass}
+            title={t('nav_chat')}
+            aria-label={t('nav_chat')}
+          >
+            <MessageSquare size={19} />
+            {unreadChats > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 bg-danger text-white text-[9px] font-bold rounded-full flex items-center justify-center px-0.5">
+                {unreadChats > 9 ? '9+' : unreadChats}
+              </span>
+            )}
+          </NavLink>
+          {guidelinesTo && (
+            <NavLink
+              to={guidelinesTo}
+              onClick={() => {
+                setMobileOpen(false)
+                leaveNativeTabs()
+              }}
+              className={footerLinkClass}
+              title={t('nav_guidelines')}
+              aria-label={t('nav_guidelines')}
+            >
+              <BookOpen size={19} />
+            </NavLink>
+          )}
           <button
             onClick={toggle}
             className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-surface-2 transition-colors text-xs font-semibold text-text-muted"
