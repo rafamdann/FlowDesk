@@ -1,15 +1,29 @@
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 import { Outlet, useParams, useMatch, Navigate } from 'react-router-dom'
-import { useProjectStore } from '../../../store/projectStore'
+import { useProjectStore, homeProject } from '../../../store/projectStore'
 import { useEmployeeStore } from '../../../store/employeeStore'
 import { useTaskStore } from '../../../store/taskStore'
 import { AssistantLauncher } from '../../../components/shared/Assistant'
 import { useT } from '../../../i18n/useT'
 
+/**
+ * /admin/projects: once the list of projects, now just the way into InnoWeb,
+ * the only one. Sign-in, the root and old links all come through here.
+ */
+export function HomeProjectRedirect() {
+  const { t } = useT()
+  const initialized = useProjectStore((s) => s.initialized)
+  const home = useProjectStore((s) => homeProject(s.projects))
+  if (!initialized) return <div className="text-text-muted text-sm py-8">{t('proj_loadingProject')}</div>
+  if (!home) return <div className="text-text-muted text-sm py-8">{t('adm_noProjectsYet')}</div>
+  return <Navigate to={`/admin/projects/${home.id}/employees`} replace />
+}
+
 export function ProjectLayout() {
   const { t } = useT()
   const { projectId } = useParams<{ projectId: string }>()
   const { initialized, getProject } = useProjectStore()
+  const home = useProjectStore((s) => homeProject(s.projects))
   const setEmployeeScope = useEmployeeStore((s) => s.setProjectScope)
   const setTaskScope = useTaskStore((s) => s.setProjectScope)
 
@@ -37,7 +51,8 @@ export function ProjectLayout() {
   if (!initialized) {
     return <div className="text-text-muted text-sm py-8">{t('proj_loadingProject')}</div>
   }
-  if (!project) return <Navigate to="/admin/projects" replace />
+  // Only InnoWeb's pages: any other project's address goes to InnoWeb's.
+  if (!project || project.id !== home?.id) return <Navigate to="/admin/projects" replace />
 
   return (
     // Full height when chat is the tab: chat fills the frame it is given, and

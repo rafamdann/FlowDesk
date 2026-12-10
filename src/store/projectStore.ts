@@ -357,6 +357,16 @@ function resourcePath(projectId: string, itemId: string, fileName: string) {
   return `resources/${projectId}/${itemId}-${safe}`
 }
 
+/**
+ * The one project the app works in: InnoWeb. There is no choosing between
+ * projects any more; every admin page is InnoWeb's. Found by name, and if it
+ * was ever renamed, the oldest project still open.
+ */
+export function homeProject(projects: Project[]): Project | undefined {
+  const open = projects.filter((p) => !p.isArchived)
+  return open.find((p) => /innoweb/i.test(`${p.name} ${p.companyName ?? ''}`)) ?? open[0]
+}
+
 export const useProjectStore = create<ProjectState>()((set, get) => ({
   projects: [],
   clusters: [],

@@ -24,9 +24,7 @@ import { TaskManager } from './pages/admin/TaskManager'
 import { AIOrganiser } from './pages/admin/AIOrganiser'
 import { EmployeeProfile } from './pages/admin/EmployeeProfile'
 import { Analytics } from './pages/admin/Analytics'
-import { Projects } from './pages/admin/Projects'
-import { ProjectLayout } from './pages/admin/project/ProjectLayout'
-import { ProjectAbout } from './pages/admin/project/ProjectAbout'
+import { ProjectLayout, HomeProjectRedirect } from './pages/admin/project/ProjectLayout'
 import { ProjectResources } from './pages/admin/project/ProjectResources'
 import { MyWorkLog } from './pages/employee/MyWorkLog'
 import { ProjectTodos } from './pages/admin/project/ProjectTodos'
@@ -216,13 +214,15 @@ export default function App() {
             <Route index element={<Navigate to="projects" replace />} />
             <Route path="overview" element={<Overview />} />
             <Route path="chat" element={<Chat />} />
-            <Route path="projects" element={<Projects />} />
+            {/* No list of projects: everything is InnoWeb's, so this goes straight in. */}
+            <Route path="projects" element={<HomeProjectRedirect />} />
             {/* The agency's process per client: admins only, across projects. */}
             <Route path="streamline" element={<StreamlineProcess />} />
             <Route path="streamline/plan/:clientId/:month/:half" element={<ContentPlanBuilder />} />
             <Route path="projects/:projectId" element={<ProjectLayout />}>
-              <Route index element={<Navigate to="about" replace />} />
-              <Route path="about" element={<ProjectAbout />} />
+              <Route index element={<Navigate to="employees" replace />} />
+              {/* The project's details page is gone; old links land on the team. */}
+              <Route path="about" element={<Navigate to="../employees" replace />} />
               <Route path="resources" element={<ProjectResources />} />
               <Route path="todos" element={<ProjectTodos />} />
               {/* The calendar is a tab of Employees now; the old address goes there. */}

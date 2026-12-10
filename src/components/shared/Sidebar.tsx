@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react'
-import { NavLink, useNavigate, useMatch, Link, useLocation } from 'react-router-dom'
+import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
   NotebookPen,
-  ListTodo, Users, Info, FolderOpen,
-  CheckSquare, Wrench, BookOpen, Building2, MessageCircle, MessageSquare, StickyNote, Sparkles,
-  LogOut, Menu, X, ChevronLeft, ChevronDown, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings,
+  ListTodo, Users, FolderOpen,
+  CheckSquare, Wrench, BookOpen, MessageCircle, MessageSquare, StickyNote, Sparkles,
+  LogOut, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings,
   LayoutGrid, Pencil, Workflow,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
-import { useProjectStore } from '../../store/projectStore'
+import { useProjectStore, homeProject } from '../../store/projectStore'
 import { useChatStore } from '../../store/chatStore'
 import { useSidebarStore, ALL_KEYS, type SidebarKey, type SidebarLayout } from '../../store/sidebarStore'
 import { useT } from '../../i18n/useT'
@@ -27,13 +27,9 @@ export function Sidebar() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const { t } = useT()
 
-  // Inside a project the sidebar mirrors its tabs; outside it just offers the
-  // way back to the picker, since everything else now lives within a project.
-  const projectMatch = useMatch('/admin/projects/:projectId/*')
-  const activeProjectId = projectMatch?.params.projectId
-  const activeProject = useProjectStore((s) =>
-    activeProjectId ? s.projects.find((p) => p.id === activeProjectId) : undefined
-  )
+  // There is one project, InnoWeb, so an admin's tabs always lead into it,
+  // from any page.
+  const activeProjectId = useProjectStore((s) => homeProject(s.projects)?.id)
 
   // The project's own tabs live in its header; the sidebar carries the tabs
   // themselves so they're reachable from anywhere inside the project. Each
@@ -60,9 +56,9 @@ export function Sidebar() {
             { key: 'resources' as const, to: `${projectBase}/resources`, label: t('nav_resources'), icon: <FolderOpen size={18} /> },
             { key: 'notes' as const, to: `${projectBase}/notes`, label: t('nav_notes'), icon: <StickyNote size={18} /> },
           ]
-        : [{ key: 'projects' as const, to: '/admin/projects', label: t('nav_projects'), icon: <Building2 size={18} /> }]
+        : []
       : []),
-    // Admins only, inside a project or not: it spans every client.
+    // Admins only: it spans every client.
     ...(isAdmin
       ? [{ key: 'streamline' as const, to: '/admin/streamline', label: t('nav_streamline'), icon: <Workflow size={18} /> }]
       : [
@@ -88,8 +84,10 @@ export function Sidebar() {
   // Both lists in full, every tab in exactly one of them. A tab the saved
   // layout does not mention (one added since) goes at the end of Extras.
   const fullLayout = (): SidebarLayout => {
-    const main = storedMain.filter((k, i) => storedMain.indexOf(k) === i)
-    const extras = storedExtras.filter((k, i) => !main.includes(k) && storedExtras.indexOf(k) === i)
+    // Tabs that no longer exist (the old Projects tab) are dropped from saved layouts.
+    const known = (k: SidebarKey) => (ALL_KEYS as readonly string[]).includes(k)
+    const main = storedMain.filter((k, i) => known(k) && storedMain.indexOf(k) === i)
+    const extras = storedExtras.filter((k, i) => known(k) && !main.includes(k) && storedExtras.indexOf(k) === i)
     for (const k of ALL_KEYS) if (!main.includes(k) && !extras.includes(k)) extras.push(k)
     return { main, extras }
   }
@@ -429,68 +427,6 @@ export function Sidebar() {
         </div>
         {!mini && <span className="font-semibold text-text-main text-base">Flow Desk</span>}
       </div>
-
-      {/* Which project you're inside, with the way back out. Collapsed, the
-          project is just its colour dot, the name has nowhere to go. */}
-      {activeProject && mini && (
-        <div className="px-2 pt-3 pb-1 flex justify-center">
-          <NavLink
-            to={`/admin/projects/${activeProjectId}/about`}
-            onClick={() => {
-              setMobileOpen(false)
-              leaveNativeTabs()
-            }}
-            title={`${activeProject.name}, project details`}
-            className={({ isActive }) =>
-              `w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
-                isActive && !nativeTabOpen ? 'bg-primary-light ring-1 ring-primary/30' : 'hover:bg-surface-2'
-              }`
-            }
-          >
-            <span
-              className="w-3 h-3 rounded-full"
-              style={{ backgroundColor: activeProject.color }}
-            />
-          </NavLink>
-        </div>
-      )}
-      {activeProject && !mini && (
-        <div className="px-3 pt-3 pb-1">
-          <Link
-            to="/admin/projects"
-            onClick={() => {
-              setMobileOpen(false)
-              leaveNativeTabs()
-            }}
-            className="flex items-center gap-1 text-[11px] text-text-subtle hover:text-text-main mb-2 px-2 transition-colors"
-          >
-            <ChevronLeft size={12} />{t('ui_allProjects')}</Link>
-          {/* The project name is the way into its details, so About needs no
-              tab of its own. */}
-          <NavLink
-            to={`/admin/projects/${activeProjectId}/about`}
-            onClick={() => {
-              setMobileOpen(false)
-              leaveNativeTabs()
-            }}
-            title={`${activeProject.name}, project details`}
-            className={({ isActive }) =>
-              `flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors ${
-                isActive && !nativeTabOpen
-                  ? 'bg-primary-light ring-1 ring-primary/30'
-                  : 'bg-surface-2 hover:bg-border'
-              }`
-            }
-          >
-            <span
-              className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-              style={{ backgroundColor: activeProject.color }}
-            />
-            <span className="text-sm font-medium text-text-main truncate flex-1">{activeProject.name}</span>
-            <Info size={13} className="text-text-subtle flex-shrink-0" />
-          </NavLink>
-        </div>
-      )}
 
       {/* Nav */}
       <nav className={`flex-1 py-4 space-y-0.5 overflow-y-auto ${mini ? 'px-2' : 'px-3'}`}>
