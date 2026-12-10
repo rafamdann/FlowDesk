@@ -377,15 +377,6 @@ function BatchFlow({
                   )
                 })}
               </ol>
-              {/* What the colours mean. */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[10px] text-text-muted">
-                {(['internal', 'client', 'rejected'] as const).map((k) => (
-                  <span key={k} className="flex items-center gap-1">
-                    <span className={`w-2 h-2 rounded-sm ${VIDEO_STATE_DOT[k]}`} />
-                    {t(VIDEO_STATE_LABEL[k])}
-                  </span>
-                ))}
-              </div>
               <UnmatchedFiles sync={batch?.driveSync ?? null} videos={videos} onAssign={(id, link) => setVideoUrl(id, link)} />
             </div>
           )}
@@ -455,22 +446,19 @@ type VideoState = 'none' | 'internal' | 'client' | 'rejected'
 const videoState = (v: StreamlineVideo): VideoState =>
   v.rejectedAt ? 'rejected' : v.externalApprovedAt ? 'client' : v.internalApprovedAt ? 'internal' : 'none'
 
+// Clear red, clear green and amber, so the three can never be mistaken.
 const VIDEO_STATE_ROW: Record<VideoState, string> = {
   none: 'border-l-border hover:bg-surface-2',
-  internal: 'border-l-warning bg-warning-bg/60 hover:bg-warning-bg',
-  client: 'border-l-success bg-success-bg hover:bg-success-bg/70',
-  rejected: 'border-l-danger bg-danger-bg hover:bg-danger-bg/70',
+  // Explicit shades: the app's theme replaces Tailwind's amber scale with one colour.
+  internal: 'border-l-[#F59E0B] bg-[#FEF3C7]/70 hover:bg-[#FEF3C7]',
+  client: 'border-l-emerald-600 bg-emerald-50 hover:bg-emerald-100',
+  rejected: 'border-l-red-500 bg-red-50 hover:bg-red-100',
 }
 const VIDEO_STATE_TEXT: Record<VideoState, string> = {
   none: 'text-text-main',
   internal: 'text-text-main',
-  client: 'text-success font-medium',
-  rejected: 'text-danger',
-}
-const VIDEO_STATE_DOT: Record<Exclude<VideoState, 'none'>, string> = {
-  internal: 'bg-warning',
-  client: 'bg-success',
-  rejected: 'bg-danger',
+  client: 'text-emerald-800 font-medium',
+  rejected: 'text-red-700',
 }
 const VIDEO_STATE_LABEL: Record<VideoState, TranslationKey> = {
   none: 'sl_stateNone',
@@ -824,6 +812,7 @@ function VideoDialog({
   const { setApproval, addFeedback, setRejected, setVideoUrl } = useStreamlineStore()
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
+  const [editingLink, setEditingLink] = useState(false)
   const allFeedback = useStreamlineStore((s) => s.feedback)
   const feedback = allFeedback.filter((f) => f.videoId === video.id)
   const employees = useEmployeeStore((s) => s.employees)
@@ -848,14 +837,18 @@ function VideoDialog({
     return (
       <button
         onClick={() => setApproval(video.id, kind, !at)}
-        className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+        className={`flex-1 flex flex-col items-center justify-center px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
           at
-            ? 'bg-success text-white border-success'
+            ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
             : 'border-border text-text-muted hover:border-primary/50 hover:text-text-main'
         }`}
       >
-        <Check size={13} />
-        {at ? `${doneLabel} · ${format(parseISO(at), 'd MMM', dateLocale)}` : label}
+        <span className="flex items-center gap-1.5">
+          <Check size={13} />
+          {at ? doneLabel : label}
+        </span>
+        {/* The day it was approved, on its own line. */}
+        {at && <span className="text-[10px] font-normal opacity-85 mt-0.5">{format(parseISO(at), 'd MMM yyyy', dateLocale)}</span>}
       </button>
     )
   }
@@ -893,41 +886,52 @@ function VideoDialog({
               <span className="block px-3 py-1.5 rounded-lg bg-surface-2 text-xs text-text-subtle text-center">{t('sl_noReference')}</span>
             )}
           </div>
-          <label className="block">
-            <span className="block text-[11px] font-medium text-text-muted mb-1">{t('sl_newVideo')}</span>
-            <span className="flex items-center gap-1">
-          <input
-            key={video.url ?? ''}
-            defaultValue={video.url ?? ''}
-            placeholder={t('sl_pasteLink')}
-            onBlur={(e) => {
-              const url = normaliseUrl(e.target.value)
-              if (url !== video.url) setVideoUrl(video.id, url)
-            }}
-            onPaste={(e) => {
-              const box = e.currentTarget
-              window.setTimeout(() => box.blur(), 0)
-            }}
-            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-            className={inputCls}
-          />
-              {video.url && (
-                <a
-                  href={video.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-1.5 rounded-lg bg-primary-light text-primary hover:bg-primary hover:text-white flex-shrink-0"
-                  title={t('sl_open')}
-                >
-                  <ExternalLink size={13} />
-                </a>
+          <div>
+            <span className="flex items-center gap-1 text-[11px] font-medium text-text-muted mb-1">
+              {t('sl_newVideo')}
+              {video.url && !editingLink && (
+                <button onClick={() => setEditingLink(true)} className="p-0.5 rounded text-text-subtle hover:text-text-main" title={t('ui_edit')}>
+                  <Pencil size={10} />
+                </button>
               )}
             </span>
-          </label>
+            {video.url && !editingLink ? (
+              <a
+                href={video.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-light text-xs text-primary font-medium hover:underline"
+              >
+                <ExternalLink size={12} />
+                {t('sl_open')}
+              </a>
+            ) : (
+              // No link yet (or changing it): paste it here. The batch's Drive folder fills it too.
+              <input
+                autoFocus={editingLink}
+                defaultValue={video.url ?? ''}
+                placeholder={t('sl_pasteLink')}
+                onBlur={(e) => {
+                  const url = normaliseUrl(e.target.value)
+                  if (url !== video.url) setVideoUrl(video.id, url)
+                  setEditingLink(false)
+                }}
+                onPaste={(e) => {
+                  const box = e.currentTarget
+                  window.setTimeout(() => box.blur(), 0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                  if (e.key === 'Escape') setEditingLink(false)
+                }}
+                className={`${inputCls} py-1.5`}
+              />
+            )}
+          </div>
         </div>
 
         {video.rejectedAt ? (
-          <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-danger-bg text-danger text-xs">
+          <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
             <Ban size={13} className="flex-shrink-0" />
             <span className="flex-1">
               {t('sl_rejectedOn').replace('{date}', format(parseISO(video.rejectedAt), 'd MMM', dateLocale))} {t('sl_rejectedWaiting')}
