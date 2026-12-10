@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import {
-  Ban, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Plus, Undo2, X, MessageSquare, Workflow,
+  Ban, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Plus, Undo2, X, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
@@ -404,9 +404,17 @@ function BatchFlow({
                       title={v.title}
                     >
                       <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
-                      <span className={`flex-1 min-w-0 truncate ${v.rejectedAt ? 'text-danger' : 'text-text-main'}`}>{v.title}</span>
-                      <NotesCount videoId={v.id} />
-                      <VideoStatus video={v} />
+                      <span
+                        className={`flex-1 min-w-0 truncate ${
+                          v.rejectedAt
+                            ? 'text-danger'
+                            : v.internalApprovedAt && v.externalApprovedAt
+                              ? 'text-success font-medium'
+                              : 'text-text-main'
+                        }`}
+                      >
+                        {v.title}
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -435,9 +443,9 @@ function BatchFlow({
       </div>
       {/* Padded so the current step's glow is not clipped by the scrolling
           row, with the margin taking the padding back. */}
-      {/* Four steps across, the videos' step about three times as wide for its list. On a narrow window
-          the row scrolls sideways rather than squeezing the steps to nothing. */}
-      <ol className="grid grid-cols-[repeat(3,minmax(160px,1fr))_minmax(420px,3fr)] gap-x-3 overflow-x-auto p-1.5 -m-1.5">
+      {/* Four equal steps across, evenly spaced. On a narrow window the row scrolls sideways rather
+          than squeezing the steps to nothing. */}
+      <ol className="grid grid-cols-[repeat(4,minmax(220px,1fr))] gap-x-3 overflow-x-auto p-1.5 -m-1.5">
         {steps.map((step, i) => (
           <Step key={i} n={i + 1} state={stateOf(i)} title={step.title} last={i === steps.length - 1}>
             {step.body}
@@ -637,41 +645,6 @@ function LinkField({
 }
 
 /** How much feedback a video has, when it has any. */
-/** Where a video stands, at a glance: no link yet, rejected, waiting, or approved inside and by the client. */
-function VideoStatus({ video }: { video: StreamlineVideo }) {
-  const { t } = useT()
-  const chip = 'flex-shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-medium'
-  if (video.rejectedAt) return <span className={`${chip} bg-danger text-white`}>{t('sl_rejected')}</span>
-  if (!video.url) return <span className={`${chip} bg-surface-2 text-text-subtle`}>{t('sl_statusNoVideo')}</span>
-  const tick = (on: boolean, label: string) => (
-    <span className={`flex items-center gap-0.5 ${on ? 'text-success' : 'text-text-subtle'}`} title={label}>
-      {on ? <Check size={10} /> : <span className="w-2.5 h-2.5 rounded-full border border-current" />}
-      {label}
-    </span>
-  )
-  return (
-    <span className="flex-shrink-0 flex items-center gap-2 text-[10px]">
-      {tick(!!video.internalApprovedAt, t('sl_colInternal'))}
-      {tick(!!video.externalApprovedAt, t('sl_colClient'))}
-    </span>
-  )
-}
-
-/** How many editing notes a video has: always shown, so the notes can be found. */
-function NotesCount({ videoId }: { videoId: string }) {
-  const { t } = useT()
-  const count = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === videoId).length)
-  return (
-    <span
-      className={`flex items-center gap-0.5 text-[10px] flex-shrink-0 ${count ? 'text-primary' : 'text-text-subtle'}`}
-      title={t('sl_feedback')}
-    >
-      <MessageSquare size={10} />
-      {count || ''}
-    </span>
-  )
-}
-
 // ─── One video: approvals, rejection, editing notes ──────────────────────────────────────
 
 function VideoDialog({
@@ -731,28 +704,28 @@ function VideoDialog({
           </button>
         </div>
 
-        {/* The reference from the content plan beside the new video. */}
-        <div className="flex gap-2 mb-3">
-          {reference ? (
-            <a href={reference} target="_blank" rel="noreferrer" className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-surface-2 text-xs text-text-main hover:text-primary">
-              <ExternalLink size={12} />
-              {t('sl_reference')}
-            </a>
-          ) : (
-            <span className="flex-1 px-3 py-2 rounded-lg bg-surface-2 text-xs text-text-subtle text-center">{t('sl_noReference')}</span>
-          )}
-          {video.url ? (
-            <a href={video.url} target="_blank" rel="noreferrer" className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary-light text-xs text-primary font-medium hover:underline">
-              <ExternalLink size={12} />
-              {t('sl_newVideo')}
-            </a>
-          ) : (
-            <span className="flex-1 px-3 py-2 rounded-lg bg-surface-2 text-xs text-text-subtle text-center">{t('sl_noVideoYet')}</span>
-          )}
-        </div>
-        {/* The new video's link: pasted here, or filled by the batch's Drive folder. */}
-        <label className="block mb-4">
-          <span className="block text-[11px] font-medium text-text-muted mb-1">{t('sl_newVideoLink')}</span>
+        {/* The reference from the content plan beside the new video, whose link is pasted here or
+            filled by the batch's Drive folder. */}
+        <div className="grid grid-cols-2 gap-2 mb-4">
+          <div>
+            <span className="block text-[11px] font-medium text-text-muted mb-1">{t('sl_reference')}</span>
+            {reference ? (
+              <a
+                href={reference}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 text-xs text-text-main hover:text-primary"
+              >
+                <ExternalLink size={12} />
+                {t('sl_open')}
+              </a>
+            ) : (
+              <span className="block px-3 py-1.5 rounded-lg bg-surface-2 text-xs text-text-subtle text-center">{t('sl_noReference')}</span>
+            )}
+          </div>
+          <label className="block">
+            <span className="block text-[11px] font-medium text-text-muted mb-1">{t('sl_newVideo')}</span>
+            <span className="flex items-center gap-1">
           <input
             key={video.url ?? ''}
             defaultValue={video.url ?? ''}
@@ -768,7 +741,20 @@ function VideoDialog({
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             className={inputCls}
           />
-        </label>
+              {video.url && (
+                <a
+                  href={video.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-1.5 rounded-lg bg-primary-light text-primary hover:bg-primary hover:text-white flex-shrink-0"
+                  title={t('sl_open')}
+                >
+                  <ExternalLink size={13} />
+                </a>
+              )}
+            </span>
+          </label>
+        </div>
 
         {video.rejectedAt ? (
           <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-danger-bg text-danger text-xs">
