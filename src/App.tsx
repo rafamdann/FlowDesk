@@ -40,7 +40,6 @@ import { EmployeeWorkspace } from './pages/employee/EmployeeWorkspace'
 import { MyTodos } from './pages/employee/MyTodos'
 import { MyNotes } from './pages/employee/MyNotes'
 import { MyResources } from './pages/employee/MyResources'
-import { MyCalendar } from './pages/employee/MyCalendar'
 import { Chat } from './pages/Chat'
 
 function LoadingScreen() {
@@ -221,7 +220,8 @@ export default function App() {
               <Route path="about" element={<ProjectAbout />} />
               <Route path="resources" element={<ProjectResources />} />
               <Route path="todos" element={<ProjectTodos />} />
-              <Route path="calendar" element={<ProjectCalendar />} />
+              {/* The calendar is a tab of Employees now; the old address goes there. */}
+              <Route path="calendar" element={<Navigate to="../employees/calendar" replace />} />
               <Route path="notes" element={<ProjectNotes />} />
               {/* Chat inside the project, so opening it does not drop you out
                   of the one you are working in. Same component: it works out
@@ -236,6 +236,7 @@ export default function App() {
                 <Route path="team" element={<Navigate to="../overview" replace />} />
                 <Route path="overview" element={<Overview />} />
                 <Route path="tasks" element={<TaskManager />} />
+                <Route path="calendar" element={<ProjectCalendar />} />
                 <Route path="ai-organiser" element={<AIOrganiser />} />
                 <Route path="analytics" element={<Analytics />} />
 
@@ -265,7 +266,8 @@ export default function App() {
                 resolves it from the URL on the admin side. */}
             <Route element={<EmployeeWorkspace />}>
               <Route path="todos" element={<MyTodos />} />
-              <Route path="calendar" element={<MyCalendar />} />
+              {/* The calendar is the fourth tab of My Tasks now. */}
+              <Route path="calendar" element={<Navigate to="/employee/tasks?period=calendar" replace />} />
               <Route path="notes" element={<MyNotes />} />
               <Route path="resources" element={<MyResources />} />
             </Route>

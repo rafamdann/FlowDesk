@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabaseClient'
 
 /** Every tab that can be in the main bar or in Extras, in their first order. */
 export const ALL_KEYS = [
-  'projects', 'tasks', 'workLog', 'todos', 'calendar', 'employees',
+  'projects', 'tasks', 'workLog', 'todos', 'employees',
   'resources', 'notes', 'toolbox', 'whatsapp', 'claude',
 ] as const
 export type SidebarKey = (typeof ALL_KEYS)[number]
@@ -13,7 +13,7 @@ export type SidebarKey = (typeof ALL_KEYS)[number]
  * In the main bar until someone chooses otherwise; the rest start in Extras.
  * To-dos (Tarefas) starts in Extras too.
  */
-export const DEFAULT_MAIN: SidebarKey[] = ['projects', 'tasks', 'workLog', 'calendar', 'employees']
+export const DEFAULT_MAIN: SidebarKey[] = ['projects', 'tasks', 'workLog', 'employees']
 const DEFAULT_EXTRAS: SidebarKey[] = ALL_KEYS.filter((k) => !DEFAULT_MAIN.includes(k))
 
 export interface SidebarLayout {

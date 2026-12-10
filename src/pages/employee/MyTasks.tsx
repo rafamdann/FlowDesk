@@ -13,6 +13,8 @@ import { useHighlight } from '../../hooks/useHighlight'
 import { TaskEditDialog } from '../../components/shared/TaskEditDialog'
 import { TaskPeekPanel } from '../../components/calendar/TaskPeekPanel'
 import { useDayOrderStore, DayBoard } from '../../store/dayOrderStore'
+import { useProjectStore } from '../../store/projectStore'
+import { CalendarBoard } from '../../components/calendar/CalendarBoard'
 
 const TABS = ['today', 'week', 'month'] as const
 export type TaskPeriod = typeof TABS[number]
@@ -258,7 +260,13 @@ export function MyTasks({
   const periodParam = searchParams.get('period')
   const ownTab: TaskPeriod = (TABS as readonly string[]).includes(periodParam ?? '') ? (periodParam as TaskPeriod) : 'today'
   const tab = section ?? ownTab
-  const setTab = (next: TaskPeriod) => setSearchParams((p) => {
+  // The fourth tab on their own page: their planning calendar, which used to
+  // be a tab of its own in the sidebar. Never in the manager's one-section view.
+  const showCalendar = !section && periodParam === 'calendar'
+  const myProject = useProjectStore((s) =>
+    currentUser?.projectId ? s.projects.find((p) => p.id === currentUser.projectId) : undefined
+  )
+  const setTab = (next: TaskPeriod | 'calendar') => setSearchParams((p) => {
     if (next === 'today') p.delete('period'); else p.set('period', next)
     return p
   }, { replace: true })
@@ -464,9 +472,11 @@ export function MyTasks({
     })
   }
 
-  const tabCls = (tab_: TaskPeriod) =>
+  const tabCls = (tab_: TaskPeriod | 'calendar') =>
     `px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
-      tab === tab_ ? 'border-primary text-primary' : 'border-transparent text-text-muted hover:text-text-main'
+      (tab_ === 'calendar' ? showCalendar : !showCalendar && tab === tab_)
+        ? 'border-primary text-primary'
+        : 'border-transparent text-text-muted hover:text-text-main'
     }`
 
   const cardProps: CardProps = {
@@ -528,7 +538,8 @@ export function MyTasks({
         : `${format(monthDays[0].date, 'd MMM', dateLocale)} – ${format(monthDays[monthDays.length - 1].date, 'd MMM yyyy', dateLocale)}`
 
   return (
-    <div className={section ? 'animate-fade-in' : 'max-w-2xl mx-auto animate-fade-in'}>
+    // The calendar wants the page's full width; the lists read best narrow.
+    <div className={section ? 'animate-fade-in' : showCalendar ? 'animate-fade-in' : 'max-w-2xl mx-auto animate-fade-in'}>
       {/* Stepping back through the past, the way the calendar does. One period
           at a time, whichever period the tab is showing. */}
       {manage && (
@@ -570,10 +581,17 @@ export function MyTasks({
               {tab_ === 'today' ? t('mytasks_today') : tab_ === 'week' ? t('mytasks_thisWeek') : t('mytasks_thisMonth')}
             </button>
           ))}
+          <button onClick={() => setTab('calendar')} className={tabCls('calendar')}>
+            {t('nav_calendar')}
+          </button>
         </div>
       )}
 
-      {tab === 'today' && (
+      {showCalendar && currentUser && myProject && (
+        <CalendarBoard project={myProject} ownerId={currentUser.id} basePath="/employee" />
+      )}
+
+      {!showCalendar && tab === 'today' && (
         <div>
           {/* Filter bar */}
           <div className="flex flex-wrap gap-2 mb-4">
@@ -721,7 +739,7 @@ export function MyTasks({
         </div>
       )}
 
-      {tab === 'week' && (
+      {!showCalendar && tab === 'week' && (
         <div className="space-y-3">
           <OwedSummary
             label={t('mytasks_owedThisWeek')}
@@ -778,7 +796,7 @@ export function MyTasks({
         </div>
       )}
 
-      {tab === 'month' && (
+      {!showCalendar && tab === 'month' && (
         <div className="space-y-3">
           <OwedSummary
             label={t('mytasks_owedThisMonth')}

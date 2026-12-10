@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { NavLink, useNavigate, useMatch, Link, useLocation } from 'react-router-dom'
 import {
   NotebookPen,
-  ListTodo, Users, Info, FolderOpen, CalendarDays,
+  ListTodo, Users, Info, FolderOpen,
   CheckSquare, Wrench, BookOpen, Building2, MessageCircle, MessageSquare, StickyNote, Sparkles,
   LogOut, Menu, X, ChevronLeft, ChevronDown, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings,
   LayoutGrid, Pencil,
@@ -56,7 +56,6 @@ export function Sidebar() {
       ? activeProjectId
         ? [
             { key: 'todos' as const, to: `${projectBase}/todos`, label: t('nav_todos'), icon: <ListTodo size={18} /> },
-            { key: 'calendar' as const, to: `${projectBase}/calendar`, label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
             { key: 'employees' as const, to: `${projectBase}/employees`, label: t('nav_employees'), icon: <Users size={18} /> },
             { key: 'resources' as const, to: `${projectBase}/resources`, label: t('nav_resources'), icon: <FolderOpen size={18} /> },
             { key: 'notes' as const, to: `${projectBase}/notes`, label: t('nav_notes'), icon: <StickyNote size={18} /> },
@@ -66,7 +65,6 @@ export function Sidebar() {
           { key: 'tasks' as const, to: '/employee/tasks', label: t('nav_myTasks'), icon: <CheckSquare size={18} /> },
           { key: 'workLog' as const, to: '/employee/work-log', label: t('nav_workLog'), icon: <NotebookPen size={18} /> },
           { key: 'todos' as const, to: '/employee/todos', label: t('nav_todos'), icon: <ListTodo size={18} /> },
-          { key: 'calendar' as const, to: '/employee/calendar', label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
           { key: 'resources' as const, to: '/employee/resources', label: t('nav_resources'), icon: <FolderOpen size={18} /> },
           { key: 'notes' as const, to: '/employee/notes', label: t('nav_notes'), icon: <StickyNote size={18} /> },
           { key: 'toolbox' as const, to: '/employee/toolbox', label: t('nav_toolbox'), icon: <Wrench size={18} /> },

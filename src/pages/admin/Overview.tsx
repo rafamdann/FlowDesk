@@ -264,6 +264,8 @@ export function Overview() {
           categories={categories}
           employees={employees}
           maxItems={15}
+          // Older than a day is history, not live: still there, but faded.
+          fadeAfterHours={24}
         />
       </div>
     </div>

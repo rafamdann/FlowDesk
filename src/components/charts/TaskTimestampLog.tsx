@@ -11,9 +11,14 @@ interface Props {
   employees: Employee[]
   employeeId?: string
   maxItems?: number
+  /**
+   * Entries older than this many hours are drawn faded, so what happened
+   * today stands out from what is only still in the list. Omitted, none fade.
+   */
+  fadeAfterHours?: number
 }
 
-export function TaskTimestampLog({ completionLogs, tasks, categories, employees, employeeId, maxItems = 50 }: Props) {
+export function TaskTimestampLog({ completionLogs, tasks, categories, employees, employeeId, maxItems = 50, fadeAfterHours }: Props) {
   const { t } = useT()
   const filtered = employeeId
     ? completionLogs.filter(l => l.employeeId === employeeId)
@@ -34,11 +39,16 @@ export function TaskTimestampLog({ completionLogs, tasks, categories, employees,
         const category = categories.find(c => c.id === task?.categoryId)
         const employee = employees.find(e => e.id === log.employeeId)
         if (!task) return null
+        const stale =
+          fadeAfterHours !== undefined &&
+          Date.now() - new Date(log.completedAt).getTime() > fadeAfterHours * 3_600_000
 
         return (
           <div
             key={log.id}
-            className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-surface-2/40 transition-colors"
+            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-surface-2/40 transition-[background-color,opacity] ${
+              stale ? 'opacity-40 hover:opacity-80' : ''
+            }`}
             style={{ borderLeft: `3px solid ${category?.color ?? '#6B6960'}` }}
           >
             {!employeeId && employee && (

@@ -16,7 +16,9 @@ export function Layout() {
   // the same margin under it as beside it, not a long list's extra room.
   // Its own page, or the calendar tab of somebody's profile.
   const isCalendar =
-    location.pathname.endsWith('/calendar') || new URLSearchParams(location.search).get('tab') === 'calendar'
+    location.pathname.endsWith('/calendar') ||
+    new URLSearchParams(location.search).get('tab') === 'calendar' ||
+    new URLSearchParams(location.search).get('period') === 'calendar'
 
   // An employee's side of the app is drawn in their own colour — the logo,
   // the selected page, every button and accent. Whoever the app is behaving
