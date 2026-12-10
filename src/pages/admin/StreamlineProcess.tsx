@@ -201,17 +201,6 @@ function BatchFlow({
       title: t('sl_step_date'),
       body: (
         <div className="space-y-2">
-          {/* Dates it had before, greyed out, oldest first. */}
-          {(batch?.recordingHistory ?? []).map((h, i) => (
-            <p
-              key={i}
-              className="flex items-center justify-center gap-1.5 text-xs text-text-subtle"
-              title={t('sl_replacedOn').replace('{date}', format(parseISO(h.replacedAt), 'd MMM', dateLocale))}
-            >
-              <span className="line-through decoration-text-subtle/60">{format(parseISO(h.date), 'd MMM yyyy', dateLocale)}</span>
-              {h.approvedAt && <span className="text-[10px]">· {t('sl_wasApproved')}</span>}
-            </p>
-          ))}
           {batch?.recordingDate && batch.recordingApprovedAt ? (
             // Approved: one line, with the pencil to change it to a new date.
             // Two lines, so the full date always shows, however narrow the column.
@@ -261,6 +250,17 @@ function BatchFlow({
               </button>
             </>
           )}
+          {/* Dates it had before, greyed out, under the current one so every column's first box lines up. */}
+          {(batch?.recordingHistory ?? []).map((h, i) => (
+            <p
+              key={i}
+              className="flex items-center justify-center gap-1.5 text-xs text-text-subtle"
+              title={t('sl_replacedOn').replace('{date}', format(parseISO(h.replacedAt), 'd MMM', dateLocale))}
+            >
+              <span className="line-through decoration-text-subtle/60">{format(parseISO(h.date), 'd MMM yyyy', dateLocale)}</span>
+              {h.approvedAt && <span className="text-[10px]">· {t('sl_wasApproved')}</span>}
+            </p>
+          ))}
         </div>
       ),
     },
