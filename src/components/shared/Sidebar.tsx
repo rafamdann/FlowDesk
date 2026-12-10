@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { NavLink, useNavigate, useMatch, Link, useLocation } from 'react-router-dom'
 import {
-  NotebookPen, Clapperboard,
+  NotebookPen,
   ListTodo, Users, Info, FolderOpen, CalendarDays,
   CheckSquare, Wrench, BookOpen, Building2, MessageCircle, MessageSquare, StickyNote, Sparkles,
   LogOut, Menu, X, ChevronLeft, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings
@@ -11,7 +11,6 @@ import { useProjectStore } from '../../store/projectStore'
 import { useLanguageStore } from '../../store/languageStore'
 import { useChatStore } from '../../store/chatStore'
 import { useT } from '../../i18n/useT'
-import { useContentT } from '../../i18n/content'
 import { Avatar } from './Avatar'
 import { NotificationBell } from './NotificationBell'
 import { SettingsDialog } from './SettingsDialog'
@@ -27,8 +26,6 @@ export function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const { t } = useT()
-  // The content calendar is Portuguese whatever the switch says, name and all.
-  const contentLabel = useContentT().c.title
 
   // Inside a project the sidebar mirrors its tabs; outside it just offers the
   // way back to the picker, since everything else now lives within a project.
@@ -45,10 +42,6 @@ export function Sidebar() {
         { to: `/admin/projects/${activeProjectId}/todos`, label: t('nav_todos'), icon: <ListTodo size={18} /> },
         { to: `/admin/projects/${activeProjectId}/resources`, label: t('nav_resources'), icon: <FolderOpen size={18} /> },
         { to: `/admin/projects/${activeProjectId}/calendar`, label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
-        // Only in a project that has one — InnoWeb's.
-        ...(activeProject?.hasContentCalendar
-          ? [{ to: `/admin/projects/${activeProjectId}/content`, label: contentLabel, icon: <Clapperboard size={18} /> }]
-          : []),
         { to: `/admin/projects/${activeProjectId}/employees`, label: t('nav_employees'), icon: <Users size={18} /> },
         { to: `/admin/projects/${activeProjectId}/notes`, label: t('nav_notes'), icon: <StickyNote size={18} /> },
         // Inside the project, so opening chat does not leave it.
@@ -59,12 +52,6 @@ export function Sidebar() {
         { to: '/admin/chat', label: t('nav_chat'), icon: <MessageSquare size={18} /> },
       ]
 
-  // An employee's sidebar is their project's, so it has the content calendar
-  // when their project does.
-  const myProject = useProjectStore((s) =>
-    currentUser?.projectId ? s.projects.find((p) => p.id === currentUser.projectId) : undefined
-  )
-
   // The same tabs the managers get inside a project, plus the employee's own
   // assigned work. Todos, resources and notes are their side of the project:
   // their own lists and board, and the project's files.
@@ -74,9 +61,6 @@ export function Sidebar() {
     { to: '/employee/todos', label: t('nav_todos'), icon: <ListTodo size={18} /> },
     { to: '/employee/resources', label: t('nav_resources'), icon: <FolderOpen size={18} /> },
     { to: '/employee/calendar', label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
-    ...(myProject?.hasContentCalendar
-      ? [{ to: '/employee/content', label: contentLabel, icon: <Clapperboard size={18} /> }]
-      : []),
     { to: '/employee/notes', label: t('nav_notes'), icon: <StickyNote size={18} /> },
     { to: '/employee/chat', label: t('nav_chat'), icon: <MessageSquare size={18} /> },
     { to: '/employee/toolbox', label: t('nav_toolbox'), icon: <Wrench size={18} /> },

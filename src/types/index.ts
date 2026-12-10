@@ -50,8 +50,6 @@ export interface Project {
   color: string
   isArchived: boolean
   createdAt: string
-  /** Whether the project's sidebar has the content calendar. InnoWeb's does. */
-  hasContentCalendar?: boolean
 }
 
 /** A bubble on the resources canvas. Clusters nest arbitrarily deep. */
@@ -321,16 +319,6 @@ export interface Task {
    */
   createdBy: string | null
   isActive: boolean
-  /**
-   * The step on the content calendar this task is, when it is one. Made and
-   * kept in step by the database (20261024000000_content_steps_are_tasks):
-   * dates, who does it and the tick are the same thing on both sides.
-   */
-  content?: {
-    kind: 'plan' | 'record' | 'edit' | 'deliver' | 'schedule' | 'oneoff'
-    id: string
-    clientId: string | null
-  }
 }
 
 export interface CompletionLog {
@@ -570,131 +558,4 @@ export interface AppNotification {
   createdAt: string
   targetUserId: string | null // employee id, or null when targetRole is set
   targetRole: Role | null // 'admin' to notify all admins, else null
-}
-
-// ─── Content calendar ───────────────────────────────────────────────────────
-// Every piece of content is planned, recorded, edited and posted. Pieces are
-// never stored one by one: they are numbered from the counts on each session,
-// in date order. See src/utils/contentPipeline.ts.
-
-/** Somebody the firm makes content for. */
-export interface ContentClient {
-  id: string
-  /** The project (organisation) whose content calendar the client is in. */
-  projectId: string
-  name: string
-  /** Three letters on every post tag, e.g. ESP 03. */
-  code: string
-  color: string
-  /** How many pieces go out a month. Recording frequency is planned from it. */
-  postsPerMonth: number
-  contactName: string
-  contactEmail: string
-  contactPhone: string
-  handle: string
-  notes: string
-  isArchived: boolean
-  createdAt: string
-}
-
-/** A shoot, and the content plan that has to be made before it. */
-export interface ContentRecording {
-  id: string
-  clientId: string
-  recordedOn: string
-  /** How many videos this session should produce. */
-  pieces: number
-  assigneeId: string | null
-  doneAt: string | null
-  notes: string
-  /** The day the content plan is due. Null when there is no plan task. */
-  planOn: string | null
-  planAssigneeId: string | null
-  planDoneAt: string | null
-  planPath: string | null
-  planName: string | null
-  planMime: string | null
-  planNotes: string
-  createdAt: string
-}
-
-/**
- * An editing session: how many of the videos recorded so far it finishes,
- * and the two steps that batch goes through before it can be posted.
- */
-export interface ContentEdit {
-  id: string
-  clientId: string
-  editedOn: string
-  pieces: number
-  assigneeId: string | null
-  doneAt: string | null
-  notes: string
-  /** The day the batch goes to the client for approval. Null when it does not. */
-  deliverOn: string | null
-  deliverAssigneeId: string | null
-  deliverDoneAt: string | null
-  /** The day the approved batch is loaded into the scheduler. Null when it is not. */
-  scheduleOn: string | null
-  scheduleAssigneeId: string | null
-  scheduleDoneAt: string | null
-  createdAt: string
-}
-
-/** When a client posts. Each matching day is one posting slot. */
-export interface ContentPostRule {
-  id: string
-  clientId: string
-  /** 0 = Sunday … 6 = Saturday. */
-  weekdays: number[]
-  /** 1 every week, 2 every other week, counted from the week of startsOn. */
-  everyWeeks: number
-  startsOn: string
-  endsOn: string | null
-  assigneeId: string | null
-  createdAt: string
-}
-
-/** A posting slot that has gone out. */
-export interface ContentPostDone {
-  clientId: string
-  postedOn: string
-  doneBy: string | null
-  doneAt: string
-}
-
-/**
- * One posting slot dragged to another day, leaving its rule alone.
- *
- * Slots are worked out from a client's posting rules, so the only way to move
- * one used to be to change the rule — which moved every week's. This is the
- * single day's exception, keyed by where the rule put it.
- */
-export interface ContentPostMove {
-  clientId: string
-  /** Where the posting rule put it: a generated slot's only stable name. */
-  fromDay: string
-  /** Where it actually goes. */
-  toDay: string
-}
-
-/**
- * Something on the content calendar that belongs to no pipeline: a reshoot, a
- * call, a studio booking. It has a day, a title and a tick, and it drags like
- * everything else.
- *
- * Never counted, numbered, edited or posted — it does not enter flowFor. That
- * is what makes it free-form.
- */
-export interface ContentOneOff {
-  id: string
-  projectId: string
-  /** Only to colour it and file it under somebody; a one-off need not have one. */
-  clientId: string | null
-  day: string
-  title: string
-  detail: string
-  assigneeId: string | null
-  doneAt: string | null
-  createdAt: string
 }

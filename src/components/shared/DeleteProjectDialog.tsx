@@ -15,7 +15,7 @@ const inputCls =
  * Deleting a project, in three steps that cannot be clicked through.
  *
  * A project is the business: its tasks and every tick on them, its lists,
- * notes, resources, work logs, chat and content calendar all go with it. It
+ * notes, resources, work logs and chat all go with it. It
  * used to go on one click. Now it takes reading what will be lost, typing the
  * project's name, and entering your password again — and the database checks
  * the name itself and refuses any delete that was not confirmed this way.
@@ -108,7 +108,6 @@ export function DeleteProjectDialog({
               <li>{t('projdel_tasks').replace('{n}', String(taskCount))}</li>
               <li>{t('projdel_lists')}</li>
               <li>{t('projdel_logs')}</li>
-              {project.hasContentCalendar && <li>{t('projdel_content')}</li>}
             </ul>
             {peopleCount > 0 && (
               <p className="text-sm text-text-muted mb-4">{t('projdel_people').replace('{n}', String(peopleCount))}</p>

@@ -162,7 +162,6 @@ function toProject(row: any): Project {
     createdAt: row.created_at,
     // Until the column exists, InnoWeb's project has it by name — the same
     // rule 20261020000000 uses to switch it on.
-    hasContentCalendar: row.has_content_calendar ?? /inno\s*web/i.test(`${row.name} ${row.company_name ?? ''}`),
   }
 }
 
@@ -179,7 +178,6 @@ function projectPatch(updates: Partial<Project>): Record<string, unknown> {
   if (updates.address !== undefined) patch.address = updates.address || null
   if (updates.color !== undefined) patch.color = updates.color
   if (updates.isArchived !== undefined) patch.is_archived = updates.isArchived
-  if (updates.hasContentCalendar !== undefined) patch.has_content_calendar = updates.hasContentCalendar
   return patch
 }
 
