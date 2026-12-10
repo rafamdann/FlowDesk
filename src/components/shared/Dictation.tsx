@@ -5,7 +5,7 @@ import { useLanguageStore } from '../../store/languageStore'
 import { useDictationStore } from '../../store/dictationStore'
 import { useAuthStore } from '../../store/authStore'
 import { useT } from '../../i18n/useT'
-import { applyCorrections, chordTracker, formatShortcut, learnCorrections, matchesShortcut, sameShortcut, vocabulary } from '../../lib/dictation'
+import { applyCorrections, chordTracker, formatShortcut, isMac, learnCorrections, matchesShortcut, sameShortcut, vocabulary } from '../../lib/dictation'
 import type { Lang } from '../../i18n/translations'
 
 /**
@@ -156,6 +156,33 @@ async function transcribe(audio: Blob, lang: Lang, vocab: string): Promise<strin
   return String(data?.text ?? '')
 }
 
+/**
+ * Puts dictated text on the clipboard, for when no box was selected to take
+ * it. The fallback is for a browser that refuses the clipboard API once the
+ * click that started it is a few seconds in the past.
+ */
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    let ok = false
+    try {
+      ok = document.execCommand('copy')
+    } catch {
+      ok = false
+    }
+    area.remove()
+    return ok
+  }
+}
+
 export function Dictation() {
   const { t } = useT()
   const shortcut = useDictationStore((s) => s.shortcut)
@@ -251,8 +278,9 @@ export function Dictation() {
     let frame = 0
     const tick = () => {
       if (!target.isConnected) {
-        // The box went away (a dialog closed) mid-recording: nowhere to put it.
-        stop(false)
+        // The box went away (a dialog closed) mid-recording. The recording
+        // carries on in the corner and ends up wherever it would have with
+        // no box: the one selected when it stops, or the clipboard.
         setTarget(null)
         return
       }
@@ -299,7 +327,13 @@ export function Dictation() {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [phase, stop])
 
-  const start = async (el: HTMLElement) => {
+  /**
+   * Starts recording. `el` is the box it started in, or null: the shortcut
+   * works anywhere, with or without a box. Where the words go is settled
+   * when it stops: the box selected then, else the one it started in, else
+   * the clipboard.
+   */
+  const start = async (el: HTMLElement | null) => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       say(t('dictate_unsupported'))
       return
@@ -310,7 +344,7 @@ export function Dictation() {
     if (!dict.loaded) dict.load()
 
     const sel = window.getSelection()
-    savedRange.current = sel && sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null
+    savedRange.current = el && sel && sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null
 
     let stream: MediaStream
     try {
@@ -384,9 +418,18 @@ export function Dictation() {
       audio.close()
       stream.getTracks().forEach((track) => track.stop())
       recorder.current = null
+      // Where it goes, decided now, while they are still where they stopped:
+      // the box selected at this moment, else the one it started in.
+      const focused = dictationTarget(document.activeElement)
+      const dest = focused ?? (el?.isConnected ? el : null)
+      let range = savedRange.current
+      if (dest && dest !== el) {
+        const s = window.getSelection()
+        range = s && s.rangeCount && dest.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null
+      }
       const done = () => {
         setPhase('idle')
-        setTarget(dictationTarget(document.activeElement) ?? (el.isConnected ? el : null))
+        setTarget(dictationTarget(document.activeElement) ?? (dest?.isConnected ? dest : null))
       }
       if (discard.current || chunks.length === 0) return done()
       if (voiceMs < MIN_VOICE_MS) {
@@ -400,9 +443,17 @@ export function Dictation() {
         const heard = (await transcribe(new Blob(chunks, { type: rec.mimeType }), lang, vocabulary(words))).trim()
         const text = applyCorrections(heard, words)
         if (!text) say(t('dictate_nothingHeard'))
-        else if (el.isConnected) {
-          insertInto(el, text, savedRange.current)
-          watch.current = { el, before: fieldText(el), dictated: text }
+        else if (dest?.isConnected) {
+          insertInto(dest, text, range)
+          watch.current = { el: dest, before: fieldText(dest), dictated: text }
+        } else {
+          // No box to put it in: on the clipboard, ready to paste anywhere.
+          const copied = await copyToClipboard(text)
+          say(
+            copied
+              ? t('dictate_copied').replace('{keys}', isMac ? '⌘V' : 'Ctrl+V')
+              : `${t('dictate_copyFailed')} ${text}`,
+          )
         }
       } catch (err) {
         // With the reason, when there is one: "could not" alone gives nobody
@@ -419,8 +470,8 @@ export function Dictation() {
     setPhase('recording')
   }
 
-  // The shortcut: starts in the focused box, stops (and keeps) wherever focus
-  // has wandered since. Captured, so it wins over whatever the box itself
+  // The shortcut: starts anywhere, in the focused box or with none, and stops
+  // (and keeps) wherever focus has wandered since. Captured, so it wins over whatever the box itself
   // would do with the keys.
   const startRef = useRef(start)
   useEffect(() => {
@@ -435,8 +486,7 @@ export function Dictation() {
       }
       if (phaseRef.current !== 'idle') return false
       const el = dictationTarget(document.activeElement)
-      if (!el) return false
-      setTarget(el)
+      if (el) setTarget(el)
       startRef.current(el)
       return true
     }
@@ -475,8 +525,10 @@ export function Dictation() {
   useEffect(() => () => stop(false), [stop])
 
   // The last position lingers for a frame after the box loses focus.
+  // With no box, a recording shows in the bottom-right corner instead.
   const pos = target ? lastPos : null
-  if (!pos && !notice) return null
+  const shown = !!pos || phase !== 'idle'
+  if (!shown && !notice) return null
 
   const pill = 'flex items-center justify-center rounded-full bg-surface border shadow-sm transition-colors'
 
@@ -507,7 +559,7 @@ export function Dictation() {
 
       {/* Recording: nothing but bars that move with the voice, so it is plain
           the mic is hearing them. A click on them stops it. */}
-      {pos && phase === 'recording' && (
+      {shown && phase === 'recording' && (
         <button
           type="button"
           onClick={() => stop(true)}
@@ -529,7 +581,7 @@ export function Dictation() {
         </button>
       )}
 
-      {pos && phase === 'transcribing' && (
+      {shown && phase === 'transcribing' && (
         <div
           className={`${pill} border-primary/40 text-primary`}
           style={{ width: SIZE + 16, height: SIZE }}
