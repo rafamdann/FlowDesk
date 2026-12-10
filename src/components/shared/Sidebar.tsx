@@ -5,12 +5,12 @@ import {
   ListTodo, Users, Info, FolderOpen, CalendarDays,
   CheckSquare, Wrench, BookOpen, Building2, MessageCircle, MessageSquare, StickyNote, Sparkles,
   LogOut, Menu, X, ChevronLeft, ChevronDown, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings,
-  LayoutGrid,
+  LayoutGrid, Pencil,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useProjectStore } from '../../store/projectStore'
-import { useLanguageStore } from '../../store/languageStore'
 import { useChatStore } from '../../store/chatStore'
+import { useSidebarStore, type SidebarKey } from '../../store/sidebarStore'
 import { useT } from '../../i18n/useT'
 import { Avatar } from './Avatar'
 import { NotificationBell } from './NotificationBell'
@@ -22,7 +22,6 @@ import {
 
 export function Sidebar() {
   const { currentUser, logout } = useAuthStore()
-  const { toggle, lang } = useLanguageStore()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -37,41 +36,95 @@ export function Sidebar() {
   )
 
   // The project's own tabs live in its header; the sidebar carries the tabs
-  // themselves so they're reachable from anywhere inside the project. The main
-  // list is the work itself; the rest sits in Extras, and chat and the
-  // guidelines live in the footer beside the bell and settings.
-  type NavItem = { to: string; label: string; icon: React.ReactNode }
+  // themselves so they're reachable from anywhere inside the project. Each
+  // person picks which of them sit in the main bar (Edit, at the bottom of
+  // the list); the rest go into the Extras folder. Chat and the guidelines
+  // are not part of that: they live in the footer beside the bell.
+  type NavItem = { key: SidebarKey; label: string; icon: React.ReactNode; to?: string }
   const isAdmin = currentUser?.role === 'admin'
   const projectBase = `/admin/projects/${activeProjectId}`
 
-  const mainNav: NavItem[] = isAdmin
-    ? activeProjectId
-      ? [
-          { to: `${projectBase}/todos`, label: t('nav_todos'), icon: <ListTodo size={18} /> },
-          { to: `${projectBase}/calendar`, label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
-          { to: `${projectBase}/employees`, label: t('nav_employees'), icon: <Users size={18} /> },
-        ]
-      : [{ to: '/admin/projects', label: t('nav_projects'), icon: <Building2 size={18} /> }]
-    : [
-        { to: '/employee/tasks', label: t('nav_myTasks'), icon: <CheckSquare size={18} /> },
-        { to: '/employee/work-log', label: t('nav_workLog'), icon: <NotebookPen size={18} /> },
-        { to: '/employee/todos', label: t('nav_todos'), icon: <ListTodo size={18} /> },
-        { to: '/employee/calendar', label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
-      ]
+  // No route: they ask the desktop shell to show them, or open a browser tab.
+  const toolNav: NavItem[] = [
+    { key: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle size={18} /> },
+    { key: 'claude', label: 'Claude', icon: <Sparkles size={18} /> },
+  ]
 
-  // WhatsApp and Claude join these at the end of the folder.
-  const extrasNav: NavItem[] = isAdmin
-    ? activeProjectId
-      ? [
-          { to: `${projectBase}/resources`, label: t('nav_resources'), icon: <FolderOpen size={18} /> },
-          { to: `${projectBase}/notes`, label: t('nav_notes'), icon: <StickyNote size={18} /> },
-        ]
-      : []
-    : [
-        { to: '/employee/resources', label: t('nav_resources'), icon: <FolderOpen size={18} /> },
-        { to: '/employee/notes', label: t('nav_notes'), icon: <StickyNote size={18} /> },
-        { to: '/employee/toolbox', label: t('nav_toolbox'), icon: <Wrench size={18} /> },
-      ]
+  // Every tab there is here, in the order they are shown wherever they end up.
+  const allNav: NavItem[] = [
+    ...(isAdmin
+      ? activeProjectId
+        ? [
+            { key: 'todos' as const, to: `${projectBase}/todos`, label: t('nav_todos'), icon: <ListTodo size={18} /> },
+            { key: 'calendar' as const, to: `${projectBase}/calendar`, label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
+            { key: 'employees' as const, to: `${projectBase}/employees`, label: t('nav_employees'), icon: <Users size={18} /> },
+            { key: 'resources' as const, to: `${projectBase}/resources`, label: t('nav_resources'), icon: <FolderOpen size={18} /> },
+            { key: 'notes' as const, to: `${projectBase}/notes`, label: t('nav_notes'), icon: <StickyNote size={18} /> },
+          ]
+        : [{ key: 'projects' as const, to: '/admin/projects', label: t('nav_projects'), icon: <Building2 size={18} /> }]
+      : [
+          { key: 'tasks' as const, to: '/employee/tasks', label: t('nav_myTasks'), icon: <CheckSquare size={18} /> },
+          { key: 'workLog' as const, to: '/employee/work-log', label: t('nav_workLog'), icon: <NotebookPen size={18} /> },
+          { key: 'todos' as const, to: '/employee/todos', label: t('nav_todos'), icon: <ListTodo size={18} /> },
+          { key: 'calendar' as const, to: '/employee/calendar', label: t('nav_calendar'), icon: <CalendarDays size={18} /> },
+          { key: 'resources' as const, to: '/employee/resources', label: t('nav_resources'), icon: <FolderOpen size={18} /> },
+          { key: 'notes' as const, to: '/employee/notes', label: t('nav_notes'), icon: <StickyNote size={18} /> },
+          { key: 'toolbox' as const, to: '/employee/toolbox', label: t('nav_toolbox'), icon: <Wrench size={18} /> },
+        ]),
+    ...toolNav,
+  ]
+
+  // Each person's own choice. While an owner previews someone, theirs, like
+  // everything else in the preview.
+  const me = currentUser?.id ?? null
+  useEffect(() => {
+    useSidebarStore.getState().load(me)
+  }, [me])
+  const mainKeys = useSidebarStore((s) => s.main)
+  const mainNav = allNav.filter((item) => mainKeys.includes(item.key))
+  const extrasNav = allNav.filter((item) => !mainKeys.includes(item.key))
+
+  // ─── Editing ──────────────────────────────────────────────────────────────
+  // Edit, tick what belongs in the main bar, Save. Only the tabs shown here
+  // are touched: an admin's choice about project tabs survives an edit made
+  // on the projects list, where those tabs are not shown.
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<Set<SidebarKey>>(new Set())
+  const [saving, setSaving] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const startEditing = () => {
+    setDraft(new Set(mainKeys))
+    setSaveFailed(false)
+    setEditing(true)
+    // Ticking needs the names, which the collapsed rail has no room for.
+    setCollapsed(false)
+  }
+  const toggleDraft = (key: SidebarKey) =>
+    setDraft((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  const saveEditing = async () => {
+    const shown = new Set(allNav.map((item) => item.key))
+    const next = [
+      ...mainKeys.filter((key) => !shown.has(key)),
+      ...allNav.filter((item) => draft.has(item.key)).map((item) => item.key),
+    ]
+    setSaving(true)
+    setSaveFailed(false)
+    try {
+      await useSidebarStore.getState().save(next)
+      setEditing(false)
+    } catch {
+      // Already in place on this computer; said out loud that the account
+      // did not take it, rather than looking saved when it is not.
+      setSaveFailed(true)
+    } finally {
+      setSaving(false)
+    }
+  }
 
   // Inside a project, chat stays inside it, so opening it does not leave it.
   const chatTo = isAdmin ? (activeProjectId ? `${projectBase}/chat` : '/admin/chat') : '/employee/chat'
@@ -116,8 +169,13 @@ export function Sidebar() {
       // Not being able to save it is not worth failing over.
     }
   }, [extrasOpen])
-  const extrasActive =
-    nativeTabOpen || extrasNav.some((item) => location.pathname.startsWith(item.to))
+  const extrasActive = extrasNav.some((item) =>
+    item.key === 'whatsapp'
+      ? whatsappDocked
+      : item.key === 'claude'
+        ? claudeDocked
+        : !!item.to && location.pathname.startsWith(item.to)
+  )
   useEffect(() => {
     if (extrasActive) setExtrasOpen(true)
   }, [extrasActive])
@@ -182,32 +240,79 @@ export function Sidebar() {
   }, [location.pathname])
 
   // One tab in the list. A plain function for the same reason as below.
-  const renderNavItem = (item: NavItem, mini: boolean) => (
-    <NavLink
-      key={item.to}
-      to={item.to}
-      onClick={() => {
-        setMobileOpen(false)
-        leaveNativeTabs()
-      }}
-      // Collapsed, the label only exists as a tooltip.
-      title={mini ? item.label : undefined}
-      className={({ isActive }) =>
-        // While a docked view is covering the page it is the selected tab, so
-        // the route's own tab must not stay lit as well.
-        `flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
+  const renderNavItem = (item: NavItem, mini: boolean) => {
+    if (item.key === 'whatsapp' || item.key === 'claude') return renderToolItem(item, mini)
+    return (
+      <NavLink
+        key={item.key}
+        to={item.to ?? '/'}
+        onClick={() => {
+          setMobileOpen(false)
+          leaveNativeTabs()
+        }}
+        // Collapsed, the label only exists as a tooltip.
+        title={mini ? item.label : undefined}
+        className={({ isActive }) =>
+          // While a docked view is covering the page it is the selected tab, so
+          // the route's own tab must not stay lit as well.
+          `flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
+            mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
+          } ${
+            isActive && !nativeTabOpen
+              ? 'bg-primary text-white'
+              : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
+          }`
+        }
+      >
+        {item.icon}
+        {!mini && item.label}
+      </NavLink>
+    )
+  }
+
+  // WhatsApp and Claude, for everybody. On the desktop app they dock over the
+  // page; on the web neither site can be framed, so they open in a browser
+  // tab instead, which beats not being there.
+  const renderToolItem = (item: NavItem, mini: boolean) => {
+    const whatsapp = item.key === 'whatsapp'
+    const available = whatsapp ? whatsappAvailable : claudeAvailable
+    const docked = whatsapp ? whatsappDocked : claudeDocked
+    return (
+      <button
+        key={item.key}
+        onClick={() => {
+          setMobileOpen(false)
+          if (!available) {
+            if (whatsapp) openWhatsapp()
+            else openClaude()
+            return
+          }
+          // One native view at a time, and always open, never toggle: you
+          // leave by picking another tab.
+          if (whatsapp) {
+            setClaudeTab(false)
+            setWhatsappTab(true)
+          } else {
+            setWhatsappTab(false)
+            setClaudeTab(true)
+          }
+        }}
+        title={mini ? item.label : undefined}
+        className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
           mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
         } ${
-          isActive && !nativeTabOpen
-            ? 'bg-primary text-white'
+          docked
+            ? `${whatsapp ? 'bg-[#25d366]' : 'bg-[#d97757]'} text-white`
             : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
-        }`
-      }
-    >
-      {item.icon}
-      {!mini && item.label}
-    </NavLink>
-  )
+        }`}
+      >
+        {item.icon}
+        {!mini && item.label}
+        {/* Says it is leaving the app, so a new tab is not a surprise. */}
+        {!mini && !available && <ExternalLink size={12} className="ml-auto opacity-50" />}
+      </button>
+    )
+  }
 
   // A footer button that is a page: chat and the guidelines.
   const footerLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -300,113 +405,110 @@ export function Sidebar() {
 
       {/* Nav */}
       <nav className={`flex-1 py-4 space-y-0.5 overflow-y-auto ${mini ? 'px-2' : 'px-3'}`}>
-        {mainNav.map((item) => renderNavItem(item, mini))}
-
-        {/* Extras: everything that is not the day's work, in a folder that
-            opens in place. Collapsed to the rail, its icons stack under the
-            folder on a tinted strip so it is clear they belong to it. */}
-        <button
-          onClick={() => setExtrasOpen((v) => !v)}
-          aria-expanded={extrasOpen}
-          title={mini ? t('nav_extras') : undefined}
-          className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
-            mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
-          } ${
-            extrasActive && !extrasOpen
-              ? 'bg-surface-2 text-text-main'
-              : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
-          }`}
-        >
-          <LayoutGrid size={18} />
-          {!mini && t('nav_extras')}
-          {!mini && (
-            <ChevronDown
-              size={14}
-              className={`ml-auto transition-transform duration-150 ${extrasOpen ? '' : '-rotate-90'}`}
-            />
-          )}
-        </button>
-
-        {extrasOpen && (
-          <div
-            className={
-              mini
-                ? 'rounded-lg bg-surface-2/70 py-0.5 space-y-0.5'
-                : 'ml-4 pl-2 border-l border-border space-y-0.5'
-            }
-          >
-            {extrasNav.map((item) => renderNavItem(item, mini))}
-
-            <button
-              onClick={() => {
-                setMobileOpen(false)
-                if (!whatsappAvailable) {
-                  // No number: this opens WhatsApp itself, not a conversation.
-                  openWhatsapp()
-                  return
-                }
-                // One native view at a time: leaving the other open docked both
-                // and the one behind became a side panel.
-                setClaudeTab(false)
-                // Always open, never toggle: a tab does not deselect itself when
-                // you click it again. You leave by picking another tab.
-                setWhatsappTab(true)
-              }}
-              title={mini ? 'WhatsApp' : undefined}
-              className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
-                mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
-              } ${
-                whatsappDocked
-                  ? 'bg-[#25d366] text-white'
-                  : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
-              }`}
-            >
-              <MessageCircle size={18} />
-              {!mini && 'WhatsApp'}
-              {/* Says it is leaving the app, so a new tab is not a surprise. */}
-              {!mini && !whatsappAvailable && (
-                <ExternalLink size={12} className="ml-auto opacity-50" />
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                setMobileOpen(false)
-                if (!claudeAvailable) {
-                  openClaude()
-                  return
-                }
-                setWhatsappTab(false)
-                setClaudeTab(true)
-              }}
-              title={mini ? 'Claude' : undefined}
-              className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
-                mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
-              } ${
-                claudeDocked
-                  ? 'bg-[#d97757] text-white'
-                  : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
-              }`}
-            >
-              <Sparkles size={18} />
-              {!mini && 'Claude'}
-              {!mini && !claudeAvailable && (
-                <ExternalLink size={12} className="ml-auto opacity-50" />
-              )}
-            </button>
+        {editing ? (
+          <div className="space-y-0.5">
+            <p className="px-2 pb-2 text-xs text-text-subtle">{t('ui_sidebarPickHint')}</p>
+            {allNav.map((item) => (
+              <label
+                key={item.key}
+                className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-text-main hover:bg-surface-2 cursor-pointer select-none"
+              >
+                <input
+                  type="checkbox"
+                  checked={draft.has(item.key)}
+                  onChange={() => toggleDraft(item.key)}
+                  className="w-4 h-4 accent-primary flex-shrink-0"
+                />
+                <span className="text-text-muted flex-shrink-0">{item.icon}</span>
+                <span className="truncate">{item.label}</span>
+              </label>
+            ))}
+            {saveFailed && <p className="px-2 pt-1 text-xs text-danger">{t('ui_sidebarSaveFailed')}</p>}
+            <div className="flex gap-2 pt-3 px-1">
+              <button
+                onClick={saveEditing}
+                disabled={saving}
+                className="flex-1 py-2 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-60"
+              >
+                {t('ui_save')}
+              </button>
+              <button
+                onClick={() => setEditing(false)}
+                className="flex-1 py-2 rounded-lg border border-border text-xs text-text-muted hover:text-text-main hover:border-primary/50 transition-colors"
+              >
+                {t('ui_cancel')}
+              </button>
+            </div>
           </div>
+        ) : (
+          <>
+            {mainNav.map((item) => renderNavItem(item, mini))}
+
+            {/* Extras: whatever is not in the main bar, in a folder that
+                opens in place. Collapsed to the rail, its icons stack under
+                the folder on a tinted strip so it is clear they belong to it.
+                With everything in the main bar there is no folder at all. */}
+            {extrasNav.length > 0 && (
+              <button
+                onClick={() => setExtrasOpen((v) => !v)}
+                aria-expanded={extrasOpen}
+                title={mini ? t('nav_extras') : undefined}
+                className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
+                  mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
+                } ${
+                  extrasActive && !extrasOpen
+                    ? 'bg-surface-2 text-text-main'
+                    : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
+                }`}
+              >
+                <LayoutGrid size={18} />
+                {!mini && t('nav_extras')}
+                {!mini && (
+                  <ChevronDown
+                    size={14}
+                    className={`ml-auto transition-transform duration-150 ${extrasOpen ? '' : '-rotate-90'}`}
+                  />
+                )}
+              </button>
+            )}
+
+            {extrasOpen && extrasNav.length > 0 && (
+              <div
+                className={
+                  mini
+                    ? 'rounded-lg bg-surface-2/70 py-0.5 space-y-0.5'
+                    : 'ml-4 pl-2 border-l border-border space-y-0.5'
+                }
+              >
+                {extrasNav.map((item) => renderNavItem(item, mini))}
+              </div>
+            )}
+
+            {/* Choosing what is in the main bar. Quiet, at the end of the
+                list: it is set once, not used every day. */}
+            <button
+              onClick={startEditing}
+              title={mini ? t('ui_editSidebar') : undefined}
+              className={`w-full flex items-center rounded-lg text-xs text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors ${
+                mini ? 'justify-center h-9 mt-1' : 'gap-2 px-3 py-2 mt-1'
+              }`}
+            >
+              <Pencil size={13} />
+              {!mini && t('ui_editSidebar')}
+            </button>
+          </>
         )}
       </nav>
 
       {/* Notifications + language + user */}
       <div className={`border-t border-border py-3 space-y-2 ${mini ? 'px-2' : 'px-3'}`}>
-        {/* Bell, chat, guidelines, language and settings as one row of icons, so the footer
+        {/* Bell, chat, guidelines and settings as one row of icons, so the footer
             takes as little height from the tabs above it as it can. On the
             collapsed rail there is no room across, so they stack. The bell
             opens upwards and to the right, or it would fall off the bottom of
             the window from this far down the sidebar. */}
         <div className={`flex items-center gap-1 ${mini ? 'flex-col' : 'px-1'}`}>
-          <NotificationBell panelClass="left-0 bottom-full mb-2" />
+          <NotificationBell />
           <NavLink
             to={chatTo}
             onClick={() => {
@@ -438,17 +540,7 @@ export function Sidebar() {
               <BookOpen size={19} />
             </NavLink>
           )}
-          <button
-            onClick={toggle}
-            className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-surface-2 transition-colors text-xs font-semibold text-text-muted"
-            title={lang === 'en' ? 'Mudar para Português' : 'Switch to English'}
-            aria-label={lang === 'en' ? 'Mudar para Português' : 'Switch to English'}
-          >
-            {/* The language it switches to. Letters, not a flag: Windows
-                draws flag emoji as two bare letters anyway. */}
-            {lang === 'en' ? 'PT' : 'EN'}
-          </button>
-          {/* Each person's own settings: dictation. */}
+          {/* Each person's own settings: language and dictation. */}
           <button
             onClick={() => setSettingsOpen(true)}
             className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-surface-2 transition-colors"
@@ -506,7 +598,10 @@ export function Sidebar() {
         {/* Collapse to icons, for more room in the main area. Desktop only -
             the mobile drawer slides away entirely and needs no rail. */}
         <button
-          onClick={() => setCollapsed((v) => !v)}
+          onClick={() => {
+            setCollapsed((v) => !v)
+            setEditing(false)
+          }}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className={`hidden md:flex w-full items-center rounded-lg text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors ${
             mini ? 'justify-center h-9' : 'gap-2 px-3 py-2'

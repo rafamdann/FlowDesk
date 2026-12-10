@@ -35,14 +35,7 @@ function notifIcon(type: AppNotification['type']) {
   }
 }
 
-export function NotificationBell({
-  /**
-   * Where the panel opens relative to the bell. The bell used to live in a
-   * top bar, where down-and-left was the only sensible direction; it sits in
-   * the sidebar now, where that would open it off the bottom of the window.
-   */
-  panelClass = 'right-0 top-full mt-2',
-}: { panelClass?: string } = {}) {
+export function NotificationBell() {
   const { t } = useT()
   const { currentUser, realUser } = useAuthStore()
   const { tasks, completionLogs } = useTaskStore()
@@ -73,6 +66,29 @@ export function NotificationBell({
     }
   }
   const panelRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  // The bell sits low in the sidebar, so the panel opens upwards from it.
+  // Placed against the window (position: fixed) rather than the sidebar: as
+  // a child of the sidebar it was cut off at the sidebar's edge. Its height
+  // is capped at the room above the bell so its top never leaves the window.
+  const [place, setPlace] = useState<{ left: number; bottom: number; width: number; maxHeight: number } | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const measure = () => {
+      const r = buttonRef.current?.getBoundingClientRect()
+      if (!r) return
+      const width = Math.min(320, window.innerWidth - 16)
+      setPlace({
+        left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)),
+        bottom: window.innerHeight - r.top + 8,
+        width,
+        maxHeight: Math.max(160, r.top - 16),
+      })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [open])
   const navigate = useNavigate()
   // Which project the reader is in, so opening a notification does not move
   // them out of it.
@@ -294,6 +310,7 @@ export function NotificationBell({
   return (
     <div className="relative" ref={panelRef}>
       <button
+        ref={buttonRef}
         onClick={handleOpen}
         className="relative p-2 rounded-lg hover:bg-surface-2 transition-colors"
         aria-label={t('notif_bell')}
@@ -306,8 +323,11 @@ export function NotificationBell({
         )}
       </button>
 
-      {open && (
-        <div className={`absolute w-80 bg-surface border border-border rounded-xl shadow-lg z-50 overflow-hidden ${panelClass}`}>
+      {open && place && (
+        <div
+          className="fixed bg-surface border border-border rounded-xl shadow-lg z-[60] overflow-hidden flex flex-col"
+          style={{ left: place.left, bottom: place.bottom, width: place.width, maxHeight: place.maxHeight }}
+        >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-border">
             <span className="text-text-main font-semibold text-sm">{t('notif_bell')}</span>
@@ -358,7 +378,7 @@ export function NotificationBell({
           )}
 
           {/* Notifications list */}
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-96 min-h-0 flex-1 overflow-y-auto">
             {userNotifs.length === 0 ? (
               <div className="py-10 flex flex-col items-center gap-2">
                 <Bell size={28} className="text-text-subtle" />

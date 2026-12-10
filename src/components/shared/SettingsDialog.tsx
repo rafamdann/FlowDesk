@@ -1,11 +1,13 @@
 import { useEffect } from 'react'
-import { X } from 'lucide-react'
+import { X, Languages } from 'lucide-react'
 import { useT } from '../../i18n/useT'
+import { useLanguageStore } from '../../store/languageStore'
 import { DictationSettings } from './DictationSettings'
 
-/** Each person's own settings: dictation. */
+/** Each person's own settings: language and dictation. */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { t } = useT()
+  const { lang, toggle } = useLanguageStore()
 
   // Esc closes. Recording a new dictation shortcut stops its own Esc from
   // getting this far, so that one cancels the recording instead.
@@ -30,6 +32,27 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <div className="flex flex-col min-h-0 overflow-y-auto -mx-1 px-1">
+          {/* Language: the app's words, and what dictation listens for. */}
+          <section className="mb-6">
+            <h4 className="flex items-center gap-1.5 text-text-main text-sm font-medium mb-2.5">
+              <Languages size={14} className="text-text-subtle" />
+              {t('settings_language')}
+            </h4>
+            <div className="inline-flex rounded-lg border border-border p-0.5 bg-surface-2">
+              {(['en', 'pt'] as const).map((code) => (
+                <button
+                  key={code}
+                  onClick={() => lang !== code && toggle()}
+                  aria-pressed={lang === code}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    lang === code ? 'bg-primary text-white' : 'text-text-muted hover:text-text-main'
+                  }`}
+                >
+                  {code === 'en' ? 'English' : 'Português'}
+                </button>
+              ))}
+            </div>
+          </section>
           <DictationSettings />
         </div>
       </div>
