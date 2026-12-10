@@ -246,7 +246,7 @@ function BatchFlow({
   )
   const allVideos = useStreamlineStore((s) => s.videos)
   const videos = batch ? allVideos.filter((v) => v.batchId === batch.id).sort((a, b) => a.position - b.position) : []
-  const { updateBatch, addVideo } = useStreamlineStore()
+  const { updateBatch, addVideo, setApproval } = useStreamlineStore()
   const me = useAuthStore((s) => s.currentUser?.id ?? null)
   const save = (patch: Parameters<typeof updateBatch>[3]) => updateBatch(client.id, month, half, patch)
 
@@ -261,9 +261,8 @@ function BatchFlow({
     !!batch?.recordingApprovedAt,
     !!batch?.contentPlanUrl,
     !!batch?.editPlanUrl,
-    !!batch?.driveUrl && videos.length > 0,
-    videos.length > 0 && internalCount === videos.length,
-    videos.length > 0 && externalCount === videos.length,
+    // The last step is done when every video is approved, inside and by the client.
+    !!batch?.driveUrl && videos.length > 0 && internalCount === videos.length && externalCount === videos.length,
   ]
   // The first step not done is the one being worked on.
   const currentIdx = done.findIndex((d) => !d)
@@ -326,20 +325,48 @@ function BatchFlow({
             onSave={(url) => save({ driveUrl: url })}
           />
           {videos.length > 0 && (
-            <ol className="space-y-0.5">
-              {videos.map((v, i) => (
-                <li key={v.id}>
-                  <button
-                    onClick={() => setOpenVideo(v.id)}
-                    className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-left text-xs hover:bg-surface-2 transition-colors"
-                  >
-                    <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
-                    <span className="flex-1 min-w-0 truncate text-text-main">{v.title}</span>
-                    <ApprovalDots video={v} />
-                  </button>
-                </li>
-              ))}
-            </ol>
+            <div>
+              {/* Which box is which, once above the list. */}
+              <div className="flex items-center gap-2 px-2 pb-0.5 text-[10px] text-text-subtle">
+                <span className="flex-1" />
+                <span className="w-9 text-center" title={t('sl_approveInternal')}>{t('sl_colInternal')}</span>
+                <span className="w-9 text-center" title={t('sl_approveClient')}>{t('sl_colClient')}</span>
+              </div>
+              <ol className="space-y-0.5">
+                {videos.map((v, i) => (
+                  <li key={v.id} className="flex items-center gap-2 px-2 py-1 rounded-md text-xs hover:bg-surface-2 transition-colors">
+                    {/* The title opens the video: feedback, renaming, removing. */}
+                    <button
+                      onClick={() => setOpenVideo(v.id)}
+                      className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                      title={v.title}
+                    >
+                      <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
+                      <span className="flex-1 min-w-0 truncate text-text-main">{v.title}</span>
+                      <FeedbackCount videoId={v.id} />
+                    </button>
+                    <span className="w-9 flex justify-center">
+                      <input
+                        type="checkbox"
+                        checked={!!v.internalApprovedAt}
+                        onChange={(e) => setApproval(v.id, 'internal', e.target.checked)}
+                        title={v.internalApprovedAt ? t('sl_internalApproved') : t('sl_approveInternal')}
+                        className="w-3.5 h-3.5 accent-primary cursor-pointer"
+                      />
+                    </span>
+                    <span className="w-9 flex justify-center">
+                      <input
+                        type="checkbox"
+                        checked={!!v.externalApprovedAt}
+                        onChange={(e) => setApproval(v.id, 'external', e.target.checked)}
+                        title={v.externalApprovedAt ? t('sl_clientApproved') : t('sl_approveClient')}
+                        className="w-3.5 h-3.5 accent-success cursor-pointer"
+                      />
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
           )}
           <form
             onSubmit={(e) => {
@@ -366,18 +393,6 @@ function BatchFlow({
         </div>
       ),
     },
-    {
-      title: t('sl_step_internal'),
-      body: (
-        <VideoProgress videos={videos} count={internalCount} kind="internal" onOpen={setOpenVideo} />
-      ),
-    },
-    {
-      title: t('sl_step_external'),
-      body: (
-        <VideoProgress videos={videos} count={externalCount} kind="external" onOpen={setOpenVideo} />
-      ),
-    },
   ]
 
   const video = openVideo ? videos.find((v) => v.id === openVideo) : undefined
@@ -394,9 +409,9 @@ function BatchFlow({
           </span>
         )}
       </div>
-      {/* Seven steps across. On a narrow window the row scrolls sideways
+      {/* Five steps across, the videos' step wider for its list. On a narrow window the row scrolls sideways
           rather than squeezing the steps to nothing. */}
-      <ol className="grid grid-cols-[repeat(7,minmax(160px,1fr))] gap-x-3 overflow-x-auto pb-1">
+      <ol className="grid grid-cols-[repeat(4,minmax(150px,1fr))_minmax(300px,2fr)] gap-x-3 overflow-x-auto pb-1">
         {steps.map((step, i) => (
           <Step key={i} n={i + 1} state={stateOf(i)} title={step.title} last={i === steps.length - 1}>
             {step.body}
@@ -518,75 +533,15 @@ function LinkField({
   )
 }
 
-/** Internal (I) and client (C) approval of one video, as two small marks. */
-function ApprovalDots({ video }: { video: StreamlineVideo }) {
-  const { t } = useT()
-  const feedback = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === video.id).length)
+/** How much feedback a video has, when it has any. */
+function FeedbackCount({ videoId }: { videoId: string }) {
+  const count = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === videoId).length)
+  if (!count) return null
   return (
-    <span className="flex items-center gap-1 flex-shrink-0">
-      {feedback > 0 && (
-        <span className="flex items-center gap-0.5 text-[10px] text-text-subtle mr-0.5">
-          <MessageSquare size={10} />
-          {feedback}
-        </span>
-      )}
-      <span
-        title={video.internalApprovedAt ? t('sl_internalApproved') : t('sl_approveInternal')}
-        className={`w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center ${
-          video.internalApprovedAt ? 'bg-success text-white' : 'bg-surface-2 text-text-subtle border border-border'
-        }`}
-      >
-        I
-      </span>
-      <span
-        title={video.externalApprovedAt ? t('sl_clientApproved') : t('sl_approveClient')}
-        className={`w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center ${
-          video.externalApprovedAt ? 'bg-success text-white' : 'bg-surface-2 text-text-subtle border border-border'
-        }`}
-      >
-        C
-      </span>
+    <span className="flex items-center gap-0.5 text-[10px] text-text-subtle flex-shrink-0">
+      <MessageSquare size={10} />
+      {count}
     </span>
-  )
-}
-
-/** How many videos are approved, and which, each a way into its feedback. */
-function VideoProgress({
-  videos, count, kind, onOpen,
-}: { videos: StreamlineVideo[]; count: number; kind: 'internal' | 'external'; onOpen: (id: string) => void }) {
-  const { t } = useT()
-  if (videos.length === 0) return <p className="text-xs text-text-subtle">{t('sl_addVideosFirst')}</p>
-  return (
-    <div>
-      <div className="flex items-center gap-2 mb-1.5">
-        <div className="flex-1 h-1.5 rounded-full bg-surface-2 overflow-hidden">
-          <div
-            className={`h-full transition-all ${count === videos.length ? 'bg-success' : 'bg-primary'}`}
-            style={{ width: `${(count / videos.length) * 100}%` }}
-          />
-        </div>
-        <span className="text-[11px] text-text-muted tabular-nums">
-          {t('sl_progress').replace('{n}', String(count)).replace('{total}', String(videos.length))}
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-1">
-        {videos.map((v, i) => {
-          const ok = kind === 'internal' ? !!v.internalApprovedAt : !!v.externalApprovedAt
-          return (
-            <button
-              key={v.id}
-              onClick={() => onOpen(v.id)}
-              title={v.title}
-              className={`min-w-[22px] h-[22px] px-1 rounded-md text-[10px] font-semibold tabular-nums transition-colors ${
-                ok ? 'bg-success text-white' : 'bg-surface-2 text-text-muted border border-border hover:border-primary/50'
-              }`}
-            >
-              {i + 1}
-            </button>
-          )
-        })}
-      </div>
-    </div>
   )
 }
 
