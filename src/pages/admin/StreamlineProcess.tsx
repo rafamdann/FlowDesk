@@ -248,7 +248,7 @@ function BatchFlow({
   )
   const allVideos = useStreamlineStore((s) => s.videos)
   const videos = batch ? allVideos.filter((v) => v.batchId === batch.id).sort((a, b) => a.position - b.position) : []
-  const { updateBatch, setApproval, setVideoUrl, syncDrive, pdfUrl } = useStreamlineStore()
+  const { updateBatch, setVideoUrl, syncDrive, pdfUrl } = useStreamlineStore()
   const driveBusy = useStreamlineStore((s) => (batch ? !!s.busy[batch.id] : false))
   const plan = useStreamlineStore((s) => (batch ? s.plans.find((p) => p.batchId === batch.id) : undefined))
   const allPlanVideos = useStreamlineStore((s) => s.planVideos)
@@ -267,8 +267,8 @@ function BatchFlow({
   const externalCount = videos.filter((v) => v.externalApprovedAt).length
 
   const done = [
-    !!batch?.recordingDate,
-    !!batch?.recordingApprovedAt,
+    // The date is set and approved, in one step.
+    !!batch?.recordingDate && !!batch?.recordingApprovedAt,
     // Built in the builder, or from before it (a loaded PDF, or an old link).
     !!plan?.pdfPath || !!plan?.imported || !!batch?.contentPlanUrl,
     !!batch?.editPlanUrl,
@@ -284,38 +284,40 @@ function BatchFlow({
     {
       title: t('sl_step_date'),
       body: (
-        <input
-          type="date"
-          value={batch?.recordingDate ?? ''}
-          onChange={(e) =>
-            // A new date is a new date to approve.
-            save({ recordingDate: e.target.value || null, recordingApprovedAt: null, recordingApprovedBy: null })
-          }
-          className={inputCls}
-        />
-      ),
-    },
-    {
-      title: t('sl_step_dateOk'),
-      body: batch?.recordingApprovedAt ? (
-        <div className="flex items-center gap-2 text-xs text-text-muted">
-          <span>{t('sl_approvedOn').replace('{date}', format(parseISO(batch.recordingApprovedAt), 'd MMM', dateLocale))}</span>
-          <button
-            onClick={() => save({ recordingApprovedAt: null, recordingApprovedBy: null })}
-            className="text-text-subtle hover:text-text-main underline-offset-2 hover:underline"
-          >
-            {t('sl_undo')}
-          </button>
+        <div className="space-y-1.5">
+          <input
+            type="date"
+            value={batch?.recordingDate ?? ''}
+            onChange={(e) =>
+              // A new date is a new date to approve.
+              save({ recordingDate: e.target.value || null, recordingApprovedAt: null, recordingApprovedBy: null })
+            }
+            className={inputCls}
+          />
+          {batch?.recordingApprovedAt ? (
+            <div className="flex items-center gap-2 text-xs text-text-muted">
+              <span className="flex items-center gap-1 text-success font-medium">
+                <Check size={12} />
+                {t('sl_approvedOn').replace('{date}', format(parseISO(batch.recordingApprovedAt), 'd MMM', dateLocale))}
+              </span>
+              <button
+                onClick={() => save({ recordingApprovedAt: null, recordingApprovedBy: null })}
+                className="text-text-subtle hover:text-text-main underline-offset-2 hover:underline"
+              >
+                {t('sl_undo')}
+              </button>
+            </div>
+          ) : (
+            <button
+              disabled={!batch?.recordingDate}
+              onClick={() => save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })}
+              className="px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title={batch?.recordingDate ? undefined : t('sl_setDateFirst')}
+            >
+              {t('sl_approveDate')}
+            </button>
+          )}
         </div>
-      ) : (
-        <button
-          disabled={!batch?.recordingDate}
-          onClick={() => save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })}
-          className="px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          title={batch?.recordingDate ? undefined : t('sl_setDateFirst')}
-        >
-          {t('sl_approveDate')}
-        </button>
       ),
     },
     {
@@ -390,85 +392,22 @@ function BatchFlow({
             <p className="text-xs text-text-subtle">{t('sl_videosFromPlan')}</p>
           ) : (
             <div>
-              {/* Which box is which, once above the list. */}
-              <div className="flex items-center gap-2 px-2 pb-0.5 text-[10px] text-text-subtle">
-                <span className="flex-1" />
-                <span className="w-10 text-center">{t('sl_colReference')}</span>
-                <span className="w-24 text-center">{t('sl_colLink')}</span>
-                <span className="w-9 text-center" title={t('sl_approveInternal')}>{t('sl_colInternal')}</span>
-                <span className="w-9 text-center" title={t('sl_approveClient')}>{t('sl_colClient')}</span>
-                <span className="w-6" />
-              </div>
+              {/* One line per video; clicking it opens the video: links, approvals, rejection, notes. */}
               <ol className="space-y-0.5">
                 {videos.map((v, i) => (
-                  <li
-                    key={v.id}
-                    className={`flex items-center gap-2 px-2 py-1 rounded-md text-xs transition-colors ${
-                      v.rejectedAt ? 'bg-danger-bg' : 'hover:bg-surface-2'
-                    }`}
-                  >
-                    {/* The title opens the video: editing notes, approvals, rejection. Titles come from the content plan. */}
+                  <li key={v.id}>
                     <button
                       onClick={() => setOpenVideo(v.id)}
-                      className="flex-1 min-w-0 flex items-center gap-2 text-left"
-                      title={v.rejectedAt ? `${v.title}: ${t('sl_rejectedWaiting')}` : v.title}
+                      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-left transition-colors ${
+                        v.rejectedAt ? 'bg-danger-bg hover:bg-danger-bg/70' : 'hover:bg-surface-2'
+                      }`}
+                      title={v.title}
                     >
                       <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
-                      <span className={`flex-1 min-w-0 truncate ${v.rejectedAt ? 'text-danger' : 'text-text-main'}`}>
-                        {v.title}
-                        {v.rejectedAt && <span className="ml-1 text-[10px] font-medium">· {t('sl_rejected')}</span>}
-                      </span>
+                      <span className={`flex-1 min-w-0 truncate ${v.rejectedAt ? 'text-danger' : 'text-text-main'}`}>{v.title}</span>
                       <NotesCount videoId={v.id} />
+                      <VideoStatus video={v} />
                     </button>
-                    <span className="w-10 flex justify-center flex-shrink-0">
-                      {referenceOf(v.position) ? (
-                        <a
-                          href={referenceOf(v.position)!}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-surface-2 text-[10px] text-text-muted hover:text-primary"
-                          title={`${t('sl_reference')}: ${referenceOf(v.position)}`}
-                        >
-                          <ExternalLink size={10} />
-                          {t('sl_refShort')}
-                        </a>
-                      ) : (
-                        <span className="text-text-subtle">–</span>
-                      )}
-                    </span>
-                    <span className="w-24 flex-shrink-0">
-                      <VideoLink value={v.url} onSave={(url) => setVideoUrl(v.id, url)} />
-                    </span>
-                    <span className="w-9 flex justify-center">
-                      <input
-                        type="checkbox"
-                        disabled={!!v.rejectedAt}
-                        checked={!!v.internalApprovedAt}
-                        onChange={(e) => setApproval(v.id, 'internal', e.target.checked)}
-                        title={v.rejectedAt ? t('sl_rejectedWaiting') : v.internalApprovedAt ? t('sl_internalApproved') : t('sl_approveInternal')}
-                        className="w-3.5 h-3.5 accent-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                      />
-                    </span>
-                    <span className="w-9 flex justify-center">
-                      <input
-                        type="checkbox"
-                        disabled={!!v.rejectedAt}
-                        checked={!!v.externalApprovedAt}
-                        onChange={(e) => setApproval(v.id, 'external', e.target.checked)}
-                        title={v.rejectedAt ? t('sl_rejectedWaiting') : v.externalApprovedAt ? t('sl_clientApproved') : t('sl_approveClient')}
-                        className="w-3.5 h-3.5 accent-success cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                      />
-                    </span>
-                    {/* Reject: opens the video to say what has to change. */}
-                    <span className="w-6 flex justify-center">
-                      <button
-                        onClick={() => setOpenVideo(v.id)}
-                        className={`p-0.5 rounded ${v.rejectedAt ? 'text-danger' : 'text-text-subtle hover:text-danger'}`}
-                        title={v.rejectedAt ? t('sl_rejectedWaiting') : t('sl_reject')}
-                      >
-                        <Ban size={12} />
-                      </button>
-                    </span>
                   </li>
                 ))}
               </ol>
@@ -496,9 +435,9 @@ function BatchFlow({
       </div>
       {/* Padded so the current step's glow is not clipped by the scrolling
           row, with the margin taking the padding back. */}
-      {/* Five steps across, the videos' step wider for its list. On a narrow window the row scrolls sideways
-          rather than squeezing the steps to nothing. */}
-      <ol className="grid grid-cols-[repeat(4,minmax(150px,1fr))_minmax(300px,2fr)] gap-x-3 overflow-x-auto p-1.5 -m-1.5">
+      {/* Four steps across, the videos' step about three times as wide for its list. On a narrow window
+          the row scrolls sideways rather than squeezing the steps to nothing. */}
+      <ol className="grid grid-cols-[repeat(3,minmax(160px,1fr))_minmax(420px,3fr)] gap-x-3 overflow-x-auto p-1.5 -m-1.5">
         {steps.map((step, i) => (
           <Step key={i} n={i + 1} state={stateOf(i)} title={step.title} last={i === steps.length - 1}>
             {step.body}
@@ -628,53 +567,6 @@ function UnmatchedFiles({
   )
 }
 
-/** The link to one video: a small box to paste it in, then an "open" link. */
-function VideoLink({ value, onSave }: { value: string | null; onSave: (url: string | null) => void }) {
-  const { t } = useT()
-  const [editing, setEditing] = useState(false)
-  if (value && !editing) {
-    return (
-      <span className="flex items-center gap-0.5">
-        <a
-          href={value}
-          target="_blank"
-          rel="noreferrer"
-          className="flex-1 min-w-0 flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-2 text-[11px] text-primary hover:underline"
-          title={value}
-        >
-          <ExternalLink size={10} className="flex-shrink-0" />
-          <span className="truncate">{t('sl_watch')}</span>
-        </a>
-        <button onClick={() => setEditing(true)} className="p-0.5 rounded text-text-subtle hover:text-text-main" title={t('ui_edit')}>
-          <Pencil size={10} />
-        </button>
-      </span>
-    )
-  }
-  const commit = (raw: string) => {
-    const url = normaliseUrl(raw)
-    if (url !== value) onSave(url)
-    setEditing(false)
-  }
-  return (
-    <input
-      autoFocus={editing}
-      defaultValue={value ?? ''}
-      placeholder={t('sl_pasteLink')}
-      onBlur={(e) => commit(e.target.value)}
-      onPaste={(e) => {
-        const box = e.currentTarget
-        window.setTimeout(() => box.blur(), 0)
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-        if (e.key === 'Escape') setEditing(false)
-      }}
-      className="w-full px-1.5 py-0.5 rounded border border-border bg-bg text-[11px] text-text-main focus:outline-none focus:ring-1 focus:ring-primary/30"
-    />
-  )
-}
-
 /** A link to a document: pasted once, then opened from here. */
 function LinkField({
   value, onSave, placeholder,
@@ -745,6 +637,26 @@ function LinkField({
 }
 
 /** How much feedback a video has, when it has any. */
+/** Where a video stands, at a glance: no link yet, rejected, waiting, or approved inside and by the client. */
+function VideoStatus({ video }: { video: StreamlineVideo }) {
+  const { t } = useT()
+  const chip = 'flex-shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-medium'
+  if (video.rejectedAt) return <span className={`${chip} bg-danger text-white`}>{t('sl_rejected')}</span>
+  if (!video.url) return <span className={`${chip} bg-surface-2 text-text-subtle`}>{t('sl_statusNoVideo')}</span>
+  const tick = (on: boolean, label: string) => (
+    <span className={`flex items-center gap-0.5 ${on ? 'text-success' : 'text-text-subtle'}`} title={label}>
+      {on ? <Check size={10} /> : <span className="w-2.5 h-2.5 rounded-full border border-current" />}
+      {label}
+    </span>
+  )
+  return (
+    <span className="flex-shrink-0 flex items-center gap-2 text-[10px]">
+      {tick(!!video.internalApprovedAt, t('sl_colInternal'))}
+      {tick(!!video.externalApprovedAt, t('sl_colClient'))}
+    </span>
+  )
+}
+
 /** How many editing notes a video has: always shown, so the notes can be found. */
 function NotesCount({ videoId }: { videoId: string }) {
   const { t } = useT()
@@ -766,7 +678,7 @@ function VideoDialog({
   video, number, reference, onClose,
 }: { video: StreamlineVideo; number: number; reference: string | null; onClose: () => void }) {
   const { t, dateLocale } = useT()
-  const { setApproval, addFeedback, setRejected } = useStreamlineStore()
+  const { setApproval, addFeedback, setRejected, setVideoUrl } = useStreamlineStore()
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
   const allFeedback = useStreamlineStore((s) => s.feedback)
@@ -838,6 +750,25 @@ function VideoDialog({
             <span className="flex-1 px-3 py-2 rounded-lg bg-surface-2 text-xs text-text-subtle text-center">{t('sl_noVideoYet')}</span>
           )}
         </div>
+        {/* The new video's link: pasted here, or filled by the batch's Drive folder. */}
+        <label className="block mb-4">
+          <span className="block text-[11px] font-medium text-text-muted mb-1">{t('sl_newVideoLink')}</span>
+          <input
+            key={video.url ?? ''}
+            defaultValue={video.url ?? ''}
+            placeholder={t('sl_pasteLink')}
+            onBlur={(e) => {
+              const url = normaliseUrl(e.target.value)
+              if (url !== video.url) setVideoUrl(video.id, url)
+            }}
+            onPaste={(e) => {
+              const box = e.currentTarget
+              window.setTimeout(() => box.blur(), 0)
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            className={inputCls}
+          />
+        </label>
 
         {video.rejectedAt ? (
           <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-danger-bg text-danger text-xs">
