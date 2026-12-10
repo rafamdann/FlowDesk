@@ -213,17 +213,21 @@ export function StreamlineProcess() {
             </div>
           </div>
 
-          <div className="grid gap-6 xl:grid-cols-2">
-            {months.map((m) => (
-              <section key={monthKey(m)}>
-                <h3 className="text-text-main font-semibold text-sm mb-2 capitalize">{format(m, 'MMMM yyyy', dateLocale)}</h3>
-                <div className="grid gap-3 md:grid-cols-2">
-                  {([1, 2] as const).map((half) => (
-                    <BatchFlow key={half} client={client} month={monthKey(m)} half={half} />
-                  ))}
-                </div>
-              </section>
-            ))}
+          {/* One row per batch, the newest at the top: the later month first,
+              and in each month its second half above its first. Each row
+              runs left to right, one step after another. */}
+          <div className="space-y-3">
+            {[...months].reverse().flatMap((m) =>
+              ([2, 1] as const).map((half) => (
+                <BatchFlow
+                  key={`${monthKey(m)}-${half}`}
+                  client={client}
+                  month={monthKey(m)}
+                  half={half}
+                  monthLabel={format(m, 'MMMM yyyy', dateLocale)}
+                />
+              )),
+            )}
           </div>
         </>
       )}
@@ -233,7 +237,9 @@ export function StreamlineProcess() {
 
 // ─── One batch, as a flow chart ─────────────────────────────────────────────
 
-function BatchFlow({ client, month, half }: { client: StreamlineClient; month: string; half: 1 | 2 }) {
+function BatchFlow({
+  client, month, half, monthLabel,
+}: { client: StreamlineClient; month: string; half: 1 | 2; monthLabel: string }) {
   const { t, dateLocale } = useT()
   const batch = useStreamlineStore((s) =>
     s.batches.find((b) => b.clientId === client.id && b.month === month && b.half === half),
@@ -378,16 +384,19 @@ function BatchFlow({ client, month, half }: { client: StreamlineClient; month: s
 
   return (
     <div className={`bg-surface rounded-xl border p-3 ${complete ? 'border-success/40' : 'border-border'}`}>
-      <div className="flex items-center justify-between mb-3">
-        <span className="text-xs font-semibold text-text-main">{half === 1 ? t('sl_half1') : t('sl_half2')}</span>
+      <div className="flex items-center gap-2 mb-3">
+        <span className="text-sm font-semibold text-text-main capitalize">{monthLabel}</span>
+        <span className="text-xs text-text-muted">· {half === 1 ? t('sl_half1') : t('sl_half2')}</span>
         {complete && (
-          <span className="flex items-center gap-1 text-[11px] font-medium text-success">
+          <span className="ml-auto flex items-center gap-1 text-[11px] font-medium text-success">
             <Check size={12} />
             {t('sl_complete')}
           </span>
         )}
       </div>
-      <ol>
+      {/* Seven steps across. On a narrow window the row scrolls sideways
+          rather than squeezing the steps to nothing. */}
+      <ol className="grid grid-cols-[repeat(7,minmax(160px,1fr))] gap-x-3 overflow-x-auto pb-1">
         {steps.map((step, i) => (
           <Step key={i} n={i + 1} state={stateOf(i)} title={step.title} last={i === steps.length - 1}>
             {step.body}
@@ -405,32 +414,35 @@ function BatchFlow({ client, month, half }: { client: StreamlineClient; month: s
   )
 }
 
-/** One box of the flow chart, joined to the next by a line. */
+/** One box of the flow chart, joined to the next by a line to its right. */
 function Step({
   n, state, title, last, children,
 }: { n: number; state: StepState; title: string; last: boolean; children: React.ReactNode }) {
   return (
-    <li className="relative flex gap-2.5">
-      {/* The line down to the next step: coloured once this one is done. */}
-      {!last && (
+    <li className="min-w-0 flex flex-col">
+      <div className="flex items-center mb-2">
         <span
-          className={`absolute left-[11px] top-6 bottom-0 w-0.5 ${state === 'done' ? 'bg-success/60' : 'bg-border'}`}
-          aria-hidden
-        />
-      )}
-      <span
-        className={`relative z-[1] w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-semibold ${
-          state === 'done'
-            ? 'bg-success text-white'
-            : state === 'current'
-              ? 'bg-primary text-white ring-4 ring-primary/15'
-              : 'bg-surface-2 text-text-subtle border border-border'
-        }`}
-      >
-        {state === 'done' ? <Check size={12} /> : n}
-      </span>
-      <div className={`flex-1 min-w-0 ${last ? 'pb-0' : 'pb-4'} ${state === 'upcoming' ? 'opacity-60 focus-within:opacity-100 hover:opacity-100' : ''}`}>
-        <p className={`text-xs font-medium mb-1.5 leading-6 ${state === 'current' ? 'text-primary' : 'text-text-main'}`}>{title}</p>
+          className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-semibold ${
+            state === 'done'
+              ? 'bg-success text-white'
+              : state === 'current'
+                ? 'bg-primary text-white ring-4 ring-primary/15'
+                : 'bg-surface-2 text-text-subtle border border-border'
+          }`}
+        >
+          {state === 'done' ? <Check size={12} /> : n}
+        </span>
+        {/* The line on to the next step: coloured once this one is done. It
+            runs into the gap so the steps read as one connected flow. */}
+        {!last && (
+          <span
+            className={`flex-1 h-0.5 ml-1.5 -mr-3 ${state === 'done' ? 'bg-success/60' : 'bg-border'}`}
+            aria-hidden
+          />
+        )}
+      </div>
+      <div className={`min-w-0 ${state === 'upcoming' ? 'opacity-60 focus-within:opacity-100 hover:opacity-100' : ''}`}>
+        <p className={`text-xs font-medium mb-1.5 ${state === 'current' ? 'text-primary' : 'text-text-main'}`}>{title}</p>
         {children}
       </div>
     </li>
