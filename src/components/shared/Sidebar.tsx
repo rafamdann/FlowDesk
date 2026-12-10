@@ -10,7 +10,7 @@ import {
 import { useAuthStore } from '../../store/authStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useChatStore } from '../../store/chatStore'
-import { useSidebarStore, type SidebarKey } from '../../store/sidebarStore'
+import { useSidebarStore, ALL_KEYS, type SidebarKey, type SidebarLayout } from '../../store/sidebarStore'
 import { useT } from '../../i18n/useT'
 import { Avatar } from './Avatar'
 import { NotificationBell } from './NotificationBell'
@@ -74,26 +74,103 @@ export function Sidebar() {
     ...toolNav,
   ]
 
-  // Each person's own choice. While an owner previews someone, theirs, like
-  // everything else in the preview.
+  // Each person's own choice and order. While an owner previews someone,
+  // theirs, like everything else in the preview.
   const me = currentUser?.id ?? null
   useEffect(() => {
     useSidebarStore.getState().load(me)
   }, [me])
-  const mainKeys = useSidebarStore((s) => s.main)
-  const mainNav = allNav.filter((item) => mainKeys.includes(item.key))
-  const extrasNav = allNav.filter((item) => !mainKeys.includes(item.key))
+  const storedMain = useSidebarStore((s) => s.main)
+  const storedExtras = useSidebarStore((s) => s.extras)
+
+  // Both lists in full, every tab in exactly one of them. A tab the saved
+  // layout does not mention (one added since) goes at the end of Extras.
+  const fullLayout = (): SidebarLayout => {
+    const main = storedMain.filter((k, i) => storedMain.indexOf(k) === i)
+    const extras = storedExtras.filter((k, i) => !main.includes(k) && storedExtras.indexOf(k) === i)
+    for (const k of ALL_KEYS) if (!main.includes(k) && !extras.includes(k)) extras.push(k)
+    return { main, extras }
+  }
+  const layout = fullLayout()
+  // Only the tabs that exist here: an admin outside a project has no project tabs.
+  const byKey = new Map(allNav.map((item) => [item.key, item]))
+  const pick = (keys: SidebarKey[]) =>
+    keys.map((k) => byKey.get(k)).filter((item): item is NavItem => !!item)
+  const mainNav = pick(layout.main)
+  const extrasNav = pick(layout.extras)
+
+  // ─── Dragging ─────────────────────────────────────────────────────────────
+  // Any tab can be dragged, any time: up and down its list, or between the
+  // main bar and Extras (drop it on the folder to put it at the end). Saved
+  // per person as soon as it lands.
+  type ListName = 'main' | 'extras'
+  const [dragging, setDragging] = useState<SidebarKey | null>(null)
+  const [dropAt, setDropAt] = useState<{ list: ListName; key: SidebarKey | null; after: boolean } | null>(null)
+  const endDrag = () => {
+    setDragging(null)
+    setDropAt(null)
+  }
+  const moveTab = (key: SidebarKey, list: ListName, target: SidebarKey | null, after: boolean) => {
+    const { main, extras } = fullLayout()
+    const next = { main: main.filter((k) => k !== key), extras: extras.filter((k) => k !== key) }
+    const into = next[list]
+    const at = target ? into.indexOf(target) : -1
+    if (at < 0) into.push(key)
+    else into.splice(after ? at + 1 : at, 0, key)
+    useSidebarStore.getState().save(next).catch(() => {
+      // Already in place on this computer; the warning is in the console.
+    })
+  }
+  const dragProps = (item: NavItem, list: ListName) => ({
+    draggable: !editing,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.setData('text/plain', item.label)
+      setDragging(item.key)
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!dragging) return
+      e.preventDefault()
+      const r = e.currentTarget.getBoundingClientRect()
+      const after = e.clientY > r.top + r.height / 2
+      if (dropAt?.list !== list || dropAt.key !== item.key || dropAt.after !== after) {
+        setDropAt({ list, key: item.key, after })
+      }
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault()
+      if (dragging && dropAt && dragging !== item.key) moveTab(dragging, dropAt.list, dropAt.key, dropAt.after)
+      endDrag()
+    },
+    onDragEnd: endDrag,
+  })
+  // A tab in its list, draggable, with a line where it would land.
+  const renderDraggable = (item: NavItem, list: ListName, mini: boolean) => {
+    const marked = dropAt && dragging !== item.key && dropAt.list === list && dropAt.key === item.key
+    return (
+      <div key={item.key} {...dragProps(item, list)} className={`relative ${dragging === item.key ? 'opacity-40' : ''}`}>
+        {marked && (
+          <span
+            className={`pointer-events-none absolute left-1 right-1 h-0.5 rounded-full bg-primary ${
+              dropAt.after ? '-bottom-px' : '-top-px'
+            }`}
+          />
+        )}
+        {renderNavItem(item, mini)}
+      </div>
+    )
+  }
 
   // ─── Editing ──────────────────────────────────────────────────────────────
   // Edit, tick what belongs in the main bar, Save. Only the tabs shown here
   // are touched: an admin's choice about project tabs survives an edit made
-  // on the projects list, where those tabs are not shown.
+  // on the projects list, where those tabs are not shown. Order is kept.
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<Set<SidebarKey>>(new Set())
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const startEditing = () => {
-    setDraft(new Set(mainKeys))
+    setDraft(new Set(mainNav.map((item) => item.key)))
     setSaveFailed(false)
     setEditing(true)
     // Ticking needs the names, which the collapsed rail has no room for.
@@ -107,11 +184,21 @@ export function Sidebar() {
       return next
     })
   const saveEditing = async () => {
+    const { main, extras } = fullLayout()
     const shown = new Set(allNav.map((item) => item.key))
-    const next = [
-      ...mainKeys.filter((key) => !shown.has(key)),
-      ...allNav.filter((item) => draft.has(item.key)).map((item) => item.key),
+    const keep = (k: SidebarKey) => !shown.has(k) || draft.has(k)
+    const nextMain = [
+      ...main.filter(keep),
+      // Newly ticked: to the end of the main bar, in the order they were in Extras.
+      ...extras.filter((k) => shown.has(k) && draft.has(k)),
     ]
+    const next = {
+      main: nextMain,
+      // Newly unticked: to the end of Extras.
+      extras: [...extras.filter((k) => !nextMain.includes(k)), ...main.filter((k) => !keep(k))],
+    }
+    setSaving(true)
+    setSaveFailed(false)
     setSaving(true)
     setSaveFailed(false)
     try {
@@ -408,7 +495,7 @@ export function Sidebar() {
         {editing ? (
           <div className="space-y-0.5">
             <p className="px-2 pb-2 text-xs text-text-subtle">{t('ui_sidebarPickHint')}</p>
-            {allNav.map((item) => (
+            {[...mainNav, ...extrasNav].map((item) => (
               <label
                 key={item.key}
                 className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-text-main hover:bg-surface-2 cursor-pointer select-none"
@@ -442,7 +529,7 @@ export function Sidebar() {
           </div>
         ) : (
           <>
-            {mainNav.map((item) => renderNavItem(item, mini))}
+            {mainNav.map((item) => renderDraggable(item, 'main', mini))}
 
             {/* Extras: whatever is not in the main bar, in a folder that
                 opens in place. Collapsed to the rail, its icons stack under
@@ -451,12 +538,25 @@ export function Sidebar() {
             {extrasNav.length > 0 && (
               <button
                 onClick={() => setExtrasOpen((v) => !v)}
+                // Dropped on the folder: to the end of Extras.
+                onDragOver={(e) => {
+                  if (!dragging) return
+                  e.preventDefault()
+                  if (dropAt?.list !== 'extras' || dropAt.key !== null) setDropAt({ list: 'extras', key: null, after: true })
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (dragging) moveTab(dragging, 'extras', null, true)
+                  endDrag()
+                }}
                 aria-expanded={extrasOpen}
                 title={mini ? t('nav_extras') : undefined}
                 className={`w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 ${
                   mini ? 'justify-center h-10' : 'gap-3 px-3 py-2.5'
                 } ${
-                  extrasActive && !extrasOpen
+                  dragging && dropAt?.list === 'extras' && dropAt.key === null
+                    ? 'bg-primary-light text-text-main ring-1 ring-primary/40'
+                    : extrasActive && !extrasOpen
                     ? 'bg-surface-2 text-text-main'
                     : 'text-text-muted hover:bg-surface-2 hover:text-text-main'
                 }`}
@@ -480,7 +580,7 @@ export function Sidebar() {
                     : 'ml-4 pl-2 border-l border-border space-y-0.5'
                 }
               >
-                {extrasNav.map((item) => renderNavItem(item, mini))}
+                {extrasNav.map((item) => renderDraggable(item, 'extras', mini))}
               </div>
             )}
 
