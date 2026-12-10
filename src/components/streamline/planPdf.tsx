@@ -574,7 +574,19 @@ export async function toDataUrl(url: string): Promise<string | null> {
   try {
     const res = await fetch(url)
     if (!res.ok) return null
-    const blob = await res.blob()
+    let blob = await res.blob()
+    // react-pdf draws JPEG and PNG only; anything else (a WebP cover) is
+    // redrawn as a JPEG first.
+    if (!/image\/(jpe?g|png)/.test(blob.type)) {
+      const bitmap = await createImageBitmap(blob)
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+      blob = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not convert the picture.'))), 'image/jpeg', 0.9),
+      )
+    }
     return await new Promise((resolve) => {
       const r = new FileReader()
       r.onload = () => resolve(r.result as string)

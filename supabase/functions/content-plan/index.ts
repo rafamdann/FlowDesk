@@ -8,6 +8,11 @@
 //                               text is then rewritten the same way.
 //   rewrite  { videoId }        write the finished text again.
 //   summary  { planId }         page 1: the summary paragraph and the needs table.
+//   lookup   { videoId }        fetch the reel's cover, account and likes through
+//                               Apify; the cover is copied into our storage.
+//
+// APIFY_TOKEN and OPENAI_API_KEY are read here and never leave the server:
+// the token goes to Apify in a header, and no response carries it.
 //
 // See supabase/migrations/20261210040000_streamline_content_plans.sql.
 
@@ -60,7 +65,7 @@ const REVIEW_SYSTEM = (language: string) => `You review one reference video prop
 
 Decide whether to REFUSE it and what to WARN about. Any refusal sends the video to a person, who can still approve it. Refuse only for these reasons, and be strict about them:
 
-1. "link": the screenshot is not of an Instagram post or reel that is a video (a still photo, a carousel of photos, a profile page, an error or "unavailable" page, a private account, or something that is not Instagram), or the account name or the like count cannot be read from it.
+1. "link": only when the image is a SCREENSHOT of the post: it is not of an Instagram post or reel that is a video (a still photo, a carousel of photos, a profile page, an error or "unavailable" page, a private account, or something that is not Instagram), or the account name or the like count cannot be read from it. When the image is the reel's COVER or a frame from it, the account and likes were already looked up: never refuse "link" because of the image.
 2. "repeat": the same idea or format was already used for THIS client in an earlier plan, even with a different reference video: the same core mechanic (for example a product in stop motion, a numbered tray where you "can only choose one", one sizzling shot with no cuts, raw-to-plate preparation with only real sound, a voice explaining one ingredient). Name the earlier video and its month.
 3. "filmable": the description cannot be filmed as written. It must say what is in the frame, how it is shot (angle, one take or cuts, sound or music, text on screen) and the order of the shots. The test: would the videographer have to ask "what do I film?". Do not refuse a short description that answers those.
 4. "analysis": the analysis describes the video but does not explain why people watch, rewatch, comment or share it (a hook, a loop, a situation people recognise, curiosity, real sound...). "Looks beautiful", "lots of likes" or a list of things to copy fail.
@@ -72,10 +77,10 @@ Never refuse for length, style, spelling or a low like count.
 Warn (the video still passes) about:
 - "other_client": the same idea or format was used for another client. Say which client and when, so the two go out far apart.
 - "not_business": the reference account is a creator, agency, influencer or recipe page rather than a real restaurant, café or bar.
-- "low_likes": fewer than about 300 likes.
+- "low_likes": fewer than about 300 likes. Not when the likes are hidden.
 - "recording_day": it needs more than the recording day gives: a third dish beyond those the plan's other videos use, a person not mentioned anywhere, special equipment, or a timing clash (for example it needs night and the recording is in the morning). Suggest reusing a dish or prop already in the plan.
 
-Read from the screenshot the account name as shown and the like count, written the European Portuguese way: "820 gostos", "2.512 gostos", "21,1 mil gostos", "443 mil gostos". If it shows views or reposts instead of likes, use that: "1.500 republicações", "30 mil visualizações". Use "" for anything you cannot read.
+When the image is a screenshot, read from it the account name as shown and the like count, written the European Portuguese way: "820 gostos", "2.512 gostos", "21,1 mil gostos", "443 mil gostos". If it shows views or reposts instead of likes, use that: "1.500 republicações", "30 mil visualizações". Use "" for anything you cannot read, and "" for both when the image is a cover or a frame.
 
 Reply with one JSON object, exactly:
 {"account": string, "metric": string, "refusals": [{"rule": string, "reason": string}], "warnings": [{"kind": string, "message": string}]}
@@ -111,9 +116,6 @@ Return one JSON object: {"summary": string, "needs": {"pessoas": [{"text": strin
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
-  const apiKey = Deno.env.get('OPENAI_API_KEY')
-  if (!apiKey) return json({ error: 'OPENAI_API_KEY is not set on this project.' }, 503)
-
   const authHeader = req.headers.get('Authorization')
   if (!authHeader) return json({ error: 'Missing Authorization header' }, 401)
 
@@ -136,8 +138,13 @@ Deno.serve(async (req) => {
     return json({ error: 'Body must be JSON' }, 400)
   }
 
-  const ai = new OpenAI({ apiKey })
   try {
+    // The lookup needs Apify, not OpenAI.
+    if (body.action === 'lookup') return json(await lookup(db, body.videoId))
+
+    const apiKey = Deno.env.get('OPENAI_API_KEY')
+    if (!apiKey) return json({ error: 'OPENAI_API_KEY is not set on this project.' }, 503)
+    const ai = new OpenAI({ apiKey })
     switch (body.action) {
       case 'review':
         return json(await review(db, ai, body.videoId, body.lang === 'en' ? 'English' : 'European Portuguese'))
@@ -289,7 +296,21 @@ ${historyBlock}${refusals.length || warnings.length ? `
 Already found by the server, do not repeat these:
 ${[...refusals.map((r) => `- ${r.rule}: ${r.reason}`), ...warnings.map((w) => `- ${w.kind}: ${w.message}`)].join('\n')}` : ''}`
 
-  const content: Row[] = [{ type: 'text', text: userText }]
+  // What the picture is, and what the lookup already knows.
+  const looked = video.lookup?.status === 'ok' ? video.lookup : null
+  const imageNote =
+    video.cover_source === 'cover' || video.cover_source === 'frame'
+      ? `The attached image is the reel's ${video.cover_source === 'cover' ? 'COVER' : 'FRAME from the video'}, not a screenshot of the post.${
+          looked ? ` Looked up: account "${looked.username ?? ''}", ${looked.likesHidden ? 'likes hidden' : `${looked.likes ?? '?'} likes`}, ${looked.isVideo === false ? 'NOT a video' : 'a video'}.` : ''
+        }`
+      : 'The attached image is a SCREENSHOT of the post.'
+  const content: Row[] = [{ type: 'text', text: `${userText}\n\n${imageNote}` }]
+  if (looked?.isVideo === false && !refusals.some((r) => r.rule === 'link')) {
+    refusals.push({
+      rule: 'link',
+      reason: en ? 'This post is not a video.' : 'Esta publicação não é um vídeo.',
+    })
+  }
   if (video.screenshot_path) {
     const { data: blob } = await db.storage.from('streamline').download(video.screenshot_path)
     if (blob) {
@@ -344,6 +365,304 @@ async function approve(db: SupabaseClient, ai: OpenAI, videoId: string, userId: 
     approved_at: new Date().toISOString(),
     approved_by: userId,
   })
+}
+
+// ---------------------------------------------------------------------------
+// Lookup: the reel's cover, account and likes, through Apify
+// ---------------------------------------------------------------------------
+
+const ACTOR = 'apify~instagram-reel-scraper'
+const APIFY = 'https://api.apify.com/v2'
+/** How long to wait for Apify before giving up, inside the function's own limit. */
+const APIFY_DEADLINE_MS = 95_000
+/** Leftover video files (a frame never taken) older than this are removed. */
+const TMP_MAX_AGE_MS = 15 * 60_000
+
+/** Width and height read from a JPEG, PNG or WebP file's header. */
+function imageSize(b: Uint8Array): { w: number; h: number } | null {
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    const v = new DataView(b.buffer, b.byteOffset)
+    return { w: v.getUint32(16), h: v.getUint32(20) }
+  }
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue }
+      const marker = b[i + 1]
+      const len = (b[i + 2] << 8) | b[i + 3]
+      // Start-of-frame markers carry the size; C4, C8 and CC are not frames.
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] }
+      }
+      i += 2 + len
+    }
+    return null
+  }
+  if (b.length > 30 && String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP') {
+    const kind = String.fromCharCode(...b.slice(12, 16))
+    if (kind === 'VP8X') return { w: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), h: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) }
+    if (kind === 'VP8 ') return { w: (b[26] | (b[27] << 8)) & 0x3fff, h: (b[28] | (b[29] << 8)) & 0x3fff }
+    if (kind === 'VP8L') {
+      const bits = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)
+      return { w: (bits & 0x3fff) + 1, h: ((bits >> 14) & 0x3fff) + 1 }
+    }
+  }
+  return null
+}
+
+/** Every image address the actor returned, with the field it came from. */
+function imageCandidates(item: Row): { field: string; url: string }[] {
+  const out: { field: string; url: string }[] = []
+  const isUrl = (v: unknown): v is string => typeof v === 'string' && /^https?:\/\//.test(v)
+  const add = (field: string, v: unknown) => {
+    if (isUrl(v)) out.push({ field, url: v })
+    else if (Array.isArray(v)) v.forEach((x, i) => add(`${field}[${i}]`, x))
+    else if (v && typeof v === 'object') {
+      for (const k of ['url', 'src', 'displayUrl']) if (isUrl((v as Row)[k])) out.push({ field: `${field}.${k}`, url: (v as Row)[k] })
+    }
+  }
+  for (const [key, value] of Object.entries(item)) {
+    // Pictures of the post only: not the video, the audio, the owner's
+    // profile picture or the post's own address.
+    if (!/display|thumb|image|cover|resource/i.test(key)) continue
+    if (/profile|video|audio/i.test(key)) continue
+    add(key, value)
+  }
+  const seen = new Set<string>()
+  return out.filter((c) => (seen.has(c.url) ? false : (seen.add(c.url), true)))
+}
+
+/** "820 gostos", "2.512 gostos", "21,1 mil gostos", "443 mil gostos": as the plans write them. */
+function formatLikes(n: number): string {
+  if (n === 1) return '1 gosto'
+  if (n < 10_000) return `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} gostos`
+  if (n < 1_000_000) {
+    const k = n / 1000
+    const s = k >= 100 ? String(Math.round(k)) : String(Math.round(k * 10) / 10).replace('.', ',')
+    return `${s} mil gostos`
+  }
+  const m = Math.round(n / 100_000) / 10
+  return `${String(m).replace('.', ',')} ${m === 1 ? 'milhão' : 'milhões'} de gostos`
+}
+
+/** What the run cost, from Apify's own record of it: events charged × their price. */
+function runCost(run: Row): number | null {
+  const counts: Row = run?.chargedEventCounts ?? {}
+  const events: Row = run?.pricingInfo?.pricingPerEvent?.actorChargeEvents ?? {}
+  let total = 0
+  let priced = false
+  for (const [event, n] of Object.entries(counts)) {
+    const e = events[event]
+    const price =
+      typeof e?.eventPriceUsd === 'number'
+        ? e.eventPriceUsd
+        : typeof e?.eventTieredPricingUsd?.FREE?.tieredEventPriceUsd === 'number'
+          ? e.eventTieredPricingUsd.FREE.tieredEventPriceUsd
+          : null
+    if (price != null && typeof n === 'number') {
+      total += price * n
+      priced = true
+    }
+  }
+  if (priced) return Math.round(total * 1e6) / 1e6
+  return typeof run?.usageTotalUsd === 'number' ? run.usageTotalUsd : null
+}
+
+async function apify(token: string, path: string, init?: RequestInit): Promise<Row> {
+  const res = await fetch(`${APIFY}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+  })
+  const text = await res.text()
+  if (!res.ok) {
+    let message = text.slice(0, 200)
+    try {
+      message = JSON.parse(text)?.error?.message ?? message
+    } catch {
+      // Not JSON.
+    }
+    throw new Error(`Apify ${res.status}: ${message}`)
+  }
+  return JSON.parse(text)
+}
+
+async function download(url: string, maxBytes: number): Promise<{ bytes: Uint8Array; type: string } | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+    if (!res.ok) return null
+    const size = Number(res.headers.get('content-length') ?? 0)
+    if (size > maxBytes) {
+      await res.body?.cancel()
+      return null
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    if (bytes.length > maxBytes) return null
+    return { bytes, type: (res.headers.get('content-type') ?? '').split(';')[0] }
+  } catch {
+    return null
+  }
+}
+
+/** Removes video files left behind by frames that were never taken. */
+async function sweepTmp(db: SupabaseClient) {
+  const { data } = await db.storage.from('streamline').list('tmp', { limit: 100 })
+  const stale = (data ?? [])
+    .filter((f) => f.created_at && Date.now() - new Date(f.created_at).getTime() > TMP_MAX_AGE_MS)
+    .map((f) => `tmp/${f.name}`)
+  if (stale.length) await db.storage.from('streamline').remove(stale)
+}
+
+async function lookup(db: SupabaseClient, videoId: string) {
+  const video = await must<Row>(db.from('streamline_plan_videos').select('*').eq('id', videoId).single(), 'the video')
+  const at = new Date().toISOString()
+
+  /** A lookup that did not work: said on the video, and the screenshot upload stays. */
+  const failed = async (status: 'not_found' | 'failed' | 'no_token' | 'bad_link', message: string, extra: Row = {}) => ({
+    video: await save(db, videoId, { lookup: { status, message, at, ...extra }, updated_at: at }),
+  })
+
+  const code = instagramCode(video.link ?? '')
+  if (!code) return failed('bad_link', 'The link is not an Instagram post or reel.')
+  const token = Deno.env.get('APIFY_TOKEN')
+  if (!token) return failed('no_token', 'APIFY_TOKEN is not set on this project.')
+
+  await sweepTmp(db).catch(() => {})
+  const url = `https://www.instagram.com/reel/${code}/`
+
+  // Start the run and wait for it, within the function's own time limit.
+  let run: Row
+  try {
+    run = (await apify(token, `/acts/${ACTOR}/runs?waitForFinish=60`, {
+      method: 'POST',
+      // Only the reel itself. The actor's add-ons (its own video download at
+      // $0.02 per MB, transcripts, share counts) are off unless asked for, and
+      // are not asked for. The first real run was $0.0036: $0.0026 for the
+      // reel and $0.001 to start the run.
+      body: JSON.stringify({ username: [url], resultsLimit: 1 }),
+    })).data
+    const started = Date.now()
+    while (!['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'].includes(run.status)) {
+      if (Date.now() - started > APIFY_DEADLINE_MS) {
+        await apify(token, `/actor-runs/${run.id}/abort`, { method: 'POST' }).catch(() => {})
+        return failed('failed', 'Apify took too long.', { runId: run.id })
+      }
+      run = (await apify(token, `/actor-runs/${run.id}?waitForFinish=30`)).data
+    }
+  } catch (e) {
+    return failed('failed', (e as Error).message)
+  }
+  const runInfo = { runId: run.id, actor: ACTOR }
+  if (run.status !== 'SUCCEEDED') return failed('failed', `The Apify run ended ${run.status}.`, runInfo)
+
+  const items = await apify(token, `/datasets/${run.defaultDatasetId}/items?clean=true&format=json`).catch(() => []) as Row[]
+  // The run's final record: what was charged is counted as the run ends.
+  const final = (await apify(token, `/actor-runs/${run.id}`).catch(() => ({ data: run }))).data ?? run
+  const cost = runCost(final)
+  const costInfo = {
+    ...runInfo,
+    costUsd: cost,
+    chargedEventCounts: final.chargedEventCounts ?? null,
+    usageTotalUsd: final.usageTotalUsd ?? null,
+  }
+
+  const item = (Array.isArray(items) ? items : []).find(
+    (i) => i && !i.error && (i.shortCode === code || String(i.url ?? '').includes(code)),
+  ) ?? (Array.isArray(items) ? items : []).find((i) => i && !i.error && i.ownerUsername)
+  if (!item) {
+    const said = (Array.isArray(items) ? items : []).map((i) => i?.error ?? i?.errorDescription).filter(Boolean)[0]
+    return failed('not_found', said ? String(said) : 'No public reel came back: the account may be private, or the post deleted.', costInfo)
+  }
+
+  // Likes: hidden by the owner comes back as -1, 0 or nothing.
+  const likesRaw = item.likesCount
+  const hiddenFlag = Object.entries(item).some(([k, v]) => /likeAndViewCountsDisabled|likesHidden|hideLike/i.test(k) && v === true)
+  const likesHidden = hiddenFlag || typeof likesRaw !== 'number' || likesRaw <= 0
+  const metric = likesHidden ? 'gostos ocultos' : formatLikes(likesRaw)
+  const username = String(item.ownerUsername ?? '').trim()
+  const isVideo = item.type ? item.type === 'Video' : item.productType ? item.productType === 'clips' : null
+
+  // The cover: every image field measured, the one matching the reel's own
+  // shape kept. Reels are 9:16; the media's own size says if this one is not.
+  // On the first real run (2026-12-10) displayUrl was the full 9:16 cover
+  // (720x1280 for a 1080x1920 reel); thumbnailUrl did not exist and images
+  // was empty. All of them are still measured, in case that changes.
+  const mediaW = Number(item.originalWidth) || Number(item.dimensionsWidth) || 0
+  const mediaH = Number(item.originalHeight) || Number(item.dimensionsHeight) || 0
+  const target = mediaW && mediaH ? mediaH / mediaW : 16 / 9
+  const measured: Row[] = []
+  let best: { field: string; bytes: Uint8Array; type: string; w: number; h: number } | null = null
+  for (const c of imageCandidates(item)) {
+    const got = await download(c.url, 15 * 1024 * 1024)
+    const size = got ? imageSize(got.bytes) : null
+    measured.push({ field: c.field, w: size?.w ?? null, h: size?.h ?? null, type: got?.type ?? null })
+    if (!got || !size) continue
+    const matches = Math.abs(size.h / size.w - target) / target < 0.03
+    if (matches && (!best || size.w * size.h > best.w * best.h)) best = { field: c.field, ...got, ...size }
+  }
+
+  const base = {
+    status: 'ok',
+    at,
+    username,
+    fullName: item.ownerFullName ?? null,
+    likes: likesHidden ? null : likesRaw,
+    likesHidden,
+    isVideo,
+    mediaWidth: mediaW || null,
+    mediaHeight: mediaH || null,
+    candidates: measured,
+    ...costInfo,
+  }
+
+  // The previous picture goes once the new one is in.
+  const old = video.screenshot_path as string | null
+  const reset = { status: 'draft', approved_at: null, approved_by: null }
+
+  if (best) {
+    const ext = best.type.includes('png') ? 'png' : best.type.includes('webp') ? 'webp' : 'jpg'
+    const path = `frames/${video.plan_id}/${video.position}-${Date.now()}.${ext}`
+    const { error } = await db.storage
+      .from('streamline')
+      .upload(path, best.bytes, { contentType: best.type || 'image/jpeg' })
+    if (error) return failed('failed', `Could not store the cover: ${error.message}`, costInfo)
+    const saved = await save(db, videoId, {
+      ...reset,
+      screenshot_path: path,
+      cover_source: 'cover',
+      account: username,
+      metric,
+      lookup: { ...base, coverField: best.field, coverWidth: best.w, coverHeight: best.h },
+      updated_at: at,
+    })
+    if (old && old !== path) await db.storage.from('streamline').remove([old])
+    return { video: saved }
+  }
+
+  // No 9:16 cover: the video goes into storage just long enough for the
+  // browser to take its first frame, then it is deleted.
+  const videoUrl = typeof item.videoUrl === 'string' ? item.videoUrl : null
+  const clip = videoUrl ? await download(videoUrl, 45 * 1024 * 1024) : null
+  if (!clip) {
+    return {
+      video: await save(db, videoId, {
+        account: username,
+        metric,
+        lookup: { ...base, status: 'no_cover', message: 'No 9:16 cover came back, and the video could not be fetched.' },
+        updated_at: at,
+      }),
+    }
+  }
+  const tmpPath = `tmp/${videoId}-${Date.now()}.mp4`
+  const { error: tmpErr } = await db.storage.from('streamline').upload(tmpPath, clip.bytes, { contentType: 'video/mp4' })
+  if (tmpErr) return failed('failed', `Could not hold the video for a frame: ${tmpErr.message}`, costInfo)
+  const { data: signed } = await db.storage.from('streamline').createSignedUrl(tmpPath, 10 * 60)
+  const saved = await save(db, videoId, {
+    account: username,
+    metric,
+    lookup: { ...base, status: 'ok', needsFrame: true },
+    updated_at: at,
+  })
+  return { video: saved, frame: { path: tmpPath, url: signed?.signedUrl ?? null } }
 }
 
 // ---------------------------------------------------------------------------

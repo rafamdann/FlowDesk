@@ -54,12 +54,36 @@ export interface Finding {
   message?: string
 }
 
+/** Where a video's picture came from. */
+export type CoverSource = 'cover' | 'frame' | 'screenshot'
+
+/** The last lookup of a reel through Apify, as the content-plan function saved it. */
+export interface ReelLookup {
+  status: 'ok' | 'no_cover' | 'not_found' | 'failed' | 'no_token' | 'bad_link'
+  message?: string
+  at?: string
+  username?: string
+  fullName?: string | null
+  likes?: number | null
+  likesHidden?: boolean
+  isVideo?: boolean | null
+  needsFrame?: boolean
+  runId?: string
+  costUsd?: number | null
+  candidates?: { field: string; w: number | null; h: number | null }[]
+  coverField?: string
+  coverWidth?: number
+  coverHeight?: number
+}
+
 export interface StreamlinePlanVideo {
   id: string
   planId: string
   position: number
   link: string
   screenshotPath: string | null
+  coverSource: CoverSource | null
+  lookup: ReelLookup | null
   description: string
   analysis: string
   purpose: string | null
@@ -151,6 +175,8 @@ const toPlanVideo = (r: any): StreamlinePlanVideo => ({
   position: r.position,
   link: r.link ?? '',
   screenshotPath: r.screenshot_path,
+  coverSource: r.cover_source ?? null,
+  lookup: r.lookup ?? null,
   description: r.description ?? '',
   analysis: r.analysis ?? '',
   purpose: r.purpose,
@@ -234,12 +260,13 @@ const planColumns: Record<keyof PlanPatch, string> = {
 export type PlanVideoPatch = Partial<
   Pick<
     StreamlinePlanVideo,
-    'link' | 'screenshotPath' | 'description' | 'analysis' | 'purpose' | 'subject' | 'account' | 'metric' | 'title' | 'idea' | 'why' | 'needs'
+    'link' | 'screenshotPath' | 'coverSource' | 'description' | 'analysis' | 'purpose' | 'subject' | 'account' | 'metric' | 'title' | 'idea' | 'why' | 'needs'
   >
 >
 const planVideoColumns: Record<keyof PlanVideoPatch, string> = {
   link: 'link',
   screenshotPath: 'screenshot_path',
+  coverSource: 'cover_source',
   description: 'description',
   analysis: 'analysis',
   purpose: 'purpose',
@@ -267,8 +294,39 @@ async function functionError(error: unknown): Promise<string> {
   return (error as Error)?.message ?? 'The AI call failed.'
 }
 
+/**
+ * The first frame of a video, as a JPEG. Used only when the lookup found no
+ * 9:16 cover: a reel's custom cover can differ from its first frame.
+ */
+async function firstFrame(url: string): Promise<Blob> {
+  const video = document.createElement('video')
+  video.crossOrigin = 'anonymous'
+  video.muted = true
+  video.playsInline = true
+  video.preload = 'auto'
+  video.src = url
+  const wait = (event: 'loadeddata' | 'seeked') =>
+    new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error('The video took too long to load.')), 45_000)
+      video.addEventListener(event, () => { window.clearTimeout(timer); resolve() }, { once: true })
+      video.addEventListener('error', () => { window.clearTimeout(timer); reject(new Error('The video could not be opened.')) }, { once: true })
+    })
+  await wait('loadeddata')
+  video.currentTime = 0.05
+  await wait('seeked')
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth
+  canvas.height = video.videoHeight
+  canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height)
+  video.removeAttribute('src')
+  video.load()
+  return await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not take the frame.'))), 'image/jpeg', 0.9),
+  )
+}
+
 /** A picture, as a JPEG no taller than 1400px, so react-pdf can draw it. */
-async function toJpeg(file: File): Promise<Blob> {
+async function toJpeg(file: Blob): Promise<Blob> {
   const url = URL.createObjectURL(file)
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -320,7 +378,10 @@ interface StreamlineState {
   openPlan: (clientId: string, month: string, half: 1 | 2) => Promise<string | null>
   updatePlan: (planId: string, patch: PlanPatch) => Promise<void>
   updatePlanVideo: (id: string, patch: PlanVideoPatch) => Promise<void>
-  uploadFrame: (videoId: string, file: File) => Promise<void>
+  /** Uploads a picture for the video: a screenshot by hand, or a frame taken from its video. */
+  uploadFrame: (videoId: string, file: Blob, source?: CoverSource) => Promise<void>
+  /** Fetches the reel's cover, account and likes from its link, through the content-plan function. */
+  lookupReel: (videoId: string) => Promise<void>
   frameUrl: (path: string) => Promise<string | null>
   /** Runs the content-plan function; it saves the result itself. */
   runAi: (action: 'review' | 'approve' | 'rewrite' | 'summary', id: string, lang?: string) => Promise<boolean>
@@ -594,7 +655,7 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
       }
     },
 
-    uploadFrame: async (videoId, file) => {
+    uploadFrame: async (videoId, file, source = 'screenshot') => {
       const video = get().planVideos.find((v) => v.id === videoId)
       if (!video) return
       let jpeg: Blob
@@ -607,8 +668,42 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
       const { error } = await supabase.storage.from('streamline').upload(path, jpeg, { contentType: 'image/jpeg' })
       if (error) return fail('could not upload the picture', error.message)
       const old = video.screenshotPath
-      await get().updatePlanVideo(videoId, { screenshotPath: path })
+      await get().updatePlanVideo(videoId, { screenshotPath: path, coverSource: source })
       if (old) await supabase.storage.from('streamline').remove([old])
+    },
+
+    lookupReel: async (videoId) => {
+      const setBusy = (what: string | null) =>
+        set((s) => {
+          const busy = { ...s.busy }
+          if (what) busy[videoId] = what
+          else delete busy[videoId]
+          return { busy }
+        })
+      setBusy('lookup')
+      let frame: { path: string; url: string | null } | null = null
+      try {
+        const { data, error } = await supabase.functions.invoke('content-plan', { body: { action: 'lookup', videoId } })
+        if (error) return fail('the reel lookup failed', await functionError(error))
+        if (data?.video) {
+          const v = toPlanVideo(data.video)
+          set((s) => ({ planVideos: s.planVideos.map((x) => (x.id === v.id ? v : x)) }))
+        }
+        frame = data?.frame ?? null
+        // No 9:16 cover came back: take the video's first frame here, where a
+        // video can be drawn, then the video file goes.
+        if (frame?.url) {
+          setBusy('frame')
+          try {
+            await get().uploadFrame(videoId, await firstFrame(frame.url), 'frame')
+          } catch (e) {
+            fail('could not take a frame from the video', (e as Error).message)
+          }
+        }
+      } finally {
+        if (frame?.path) await supabase.storage.from('streamline').remove([frame.path])
+        setBusy(null)
+      }
     },
 
     frameUrl: async (path) => {

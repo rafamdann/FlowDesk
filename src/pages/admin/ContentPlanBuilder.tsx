@@ -19,6 +19,10 @@ const SUBJECTS = ['Comida', 'Bebidas', 'Espaço', 'Combinação']
 /** No purpose may cover more than this many videos of a plan. */
 const MAX_PER_PURPOSE = 4
 
+/** An Instagram post or reel address, the only kind the lookup can fetch. */
+const isInstagramPost = (link: string) =>
+  /^https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+/i.test(link.trim())
+
 const THEMES: { id: PlanTheme; label: string }[] = [
   { id: 'okulya', label: 'Okulya Café' },
   { id: 'bessangana', label: 'Bessangana' },
@@ -222,7 +226,15 @@ function StatusChip({ video, busy }: { video: StreamlinePlanVideo; busy?: string
   const { t } = useT()
   if (busy) {
     const key: TranslationKey =
-      busy === 'review' ? 'cp_reviewing' : busy === 'approve' ? 'cp_approving' : 'cp_rewriting'
+      busy === 'review'
+        ? 'cp_reviewing'
+        : busy === 'approve'
+          ? 'cp_approving'
+          : busy === 'lookup'
+            ? 'cp_lookingUp'
+            : busy === 'frame'
+              ? 'cp_takingFrame'
+              : 'cp_rewriting'
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-light text-primary text-[11px] font-medium">
         <Loader2 size={11} className="animate-spin" />
@@ -308,7 +320,16 @@ function Frame({ video }: { video: StreamlinePlanVideo }) {
           </span>
         )}
       </button>
-      <button type="button" onClick={() => input.current?.click()} className="mt-1 w-full text-[11px] text-primary hover:underline">
+      {/* Where the picture came from: a frame can differ from the reel's own cover. */}
+      {path && video.coverSource && (
+        <p
+          className={`mt-1 text-center text-[10px] font-medium ${video.coverSource === 'frame' ? 'text-warning' : 'text-text-subtle'}`}
+          title={video.coverSource === 'frame' ? t('cp_coverFrameHint') : undefined}
+        >
+          {video.coverSource === 'cover' ? t('cp_coverReel') : video.coverSource === 'frame' ? t('cp_coverFrame') : t('cp_coverScreenshot')}
+        </p>
+      )}
+      <button type="button" onClick={() => input.current?.click()} className="mt-0.5 w-full text-[11px] text-primary hover:underline">
         {path ? t('cp_replace') : t('cp_upload')}
       </button>
       <input
@@ -329,8 +350,14 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
   const { t } = useT()
   const update = useStreamlineStore((s) => s.updatePlanVideo)
   const runAi = useStreamlineStore((s) => s.runAi)
+  const lookupReel = useStreamlineStore((s) => s.lookupReel)
   const busy = useStreamlineStore((s) => s.busy[video.id])
   const save = (patch: Parameters<typeof update>[1]) => update(video.id, patch)
+  // A new Instagram link is looked up straight away: cover, account, likes.
+  const saveLink = async (link: string) => {
+    await save({ link })
+    if (isInstagramPost(link)) await lookupReel(video.id)
+  }
 
   const ready =
     !!video.link.trim() && !!video.screenshotPath && !!video.purpose && !!video.subject && !!video.description.trim() && !!video.analysis.trim()
@@ -362,7 +389,7 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
             <label>
               <span className={labelCls}>{t('cp_link')}</span>
               <div className="flex items-center gap-1">
-                <SavedField value={video.link} onSave={(v) => save({ link: v })} placeholder="https://www.instagram.com/reel/…" />
+                <SavedField value={video.link} onSave={saveLink} placeholder="https://www.instagram.com/reel/…" />
                 {video.link && (
                   <a href={video.link} target="_blank" rel="noreferrer" className="p-1.5 rounded-md text-text-subtle hover:text-primary hover:bg-surface-2 flex-shrink-0" title={video.link}>
                     <ExternalLink size={13} />
@@ -393,6 +420,8 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
               </select>
             </label>
           </div>
+          <LookupLine video={video} busy={busy} onRetry={() => lookupReel(video.id)} />
+
           <label className="block">
             <span className={labelCls}>{t('cp_description')}</span>
             <SavedField multiline rows={4} value={video.description} onSave={(v) => save({ description: v })} />
@@ -467,7 +496,10 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
                   <SavedField value={video.account} onSave={(v) => save({ account: v })} />
                 </label>
                 <label>
-                  <span className={labelCls}>{t('cp_fMetric')}</span>
+                  <span className={labelCls}>
+                    {t('cp_fMetric')}
+                    {video.lookup?.likesHidden && <span className="ml-1 text-warning">· {t('cp_likesHidden')}</span>}
+                  </span>
                   <SavedField value={video.metric} onSave={(v) => save({ metric: v })} placeholder="2.512 gostos" />
                 </label>
               </div>
@@ -488,6 +520,54 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
         </div>
       </div>
     </section>
+  )
+}
+
+/** What the reel lookup found, what it cost, or why it did not work. */
+function LookupLine({ video, busy, onRetry }: { video: StreamlinePlanVideo; busy?: string; onRetry: () => void }) {
+  const { t, dateLocale } = useT()
+  const lookup = video.lookup
+  if (!lookup || busy === 'lookup' || busy === 'frame') return null
+
+  const retry = isInstagramPost(video.link) ? (
+    <button onClick={onRetry} disabled={!!busy} className="ml-1.5 underline underline-offset-2 hover:no-underline disabled:opacity-40">
+      {t('cp_lookupAgain')}
+    </button>
+  ) : null
+  const cost =
+    typeof lookup.costUsd === 'number' ? ` · ${t('cp_lookupCost').replace('{cost}', `$${lookup.costUsd.toFixed(4)}`)}` : ''
+
+  if (lookup.status === 'ok') {
+    return (
+      <p className="text-[11px] text-text-muted">
+        <Check size={11} className="inline -mt-0.5 mr-1 text-success" />
+        {t('cp_lookedUp')}: <span className="font-medium text-text-main">@{lookup.username}</span>
+        {' · '}
+        {lookup.likesHidden ? t('cp_likesHidden') : video.metric}
+        {lookup.at ? ` · ${format(parseISO(lookup.at), 'd MMM, HH:mm', dateLocale)}` : ''}
+        {cost}
+        {retry}
+      </p>
+    )
+  }
+  const key: TranslationKey =
+    lookup.status === 'no_token'
+      ? 'cp_lookupNoToken'
+      : lookup.status === 'not_found'
+        ? 'cp_lookupNotFound'
+        : lookup.status === 'no_cover'
+          ? 'cp_lookupNoCover'
+          : lookup.status === 'bad_link'
+            ? 'cp_lookupBadLink'
+            : 'cp_lookupFailed'
+  return (
+    <div className="px-3 py-2 rounded-lg bg-warning-bg text-warning text-[11px]">
+      <AlertTriangle size={12} className="inline -mt-0.5 mr-1" />
+      {t(key)}
+      {lookup.status === 'failed' && lookup.message ? ` (${lookup.message})` : ''}
+      {cost}
+      {retry}
+    </div>
   )
 }
 
