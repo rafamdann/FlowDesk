@@ -43,7 +43,7 @@ const btnSecondary =
  * its callers' use of `key`, so an AI rewrite shows up straight away.
  */
 function SavedField({
-  value, onSave, multiline, rows = 3, placeholder, className,
+  value, onSave, multiline, rows = 3, placeholder, className, saveOnPaste,
 }: {
   value: string
   onSave: (v: string) => void
@@ -51,6 +51,8 @@ function SavedField({
   rows?: number
   placeholder?: string
   className?: string
+  /** Save as soon as something is pasted, rather than when the box is left. */
+  saveOnPaste?: boolean
 }) {
   const commit = (v: string) => {
     if (v !== value) onSave(v)
@@ -70,6 +72,15 @@ function SavedField({
       defaultValue={value}
       placeholder={placeholder}
       onBlur={(e) => commit(e.target.value.trim())}
+      onPaste={
+        saveOnPaste
+          ? (e) => {
+              const box = e.currentTarget
+              // After the paste has landed in the box.
+              window.setTimeout(() => box.blur(), 0)
+            }
+          : undefined
+      }
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       className={`${inputCls} ${className ?? ''}`}
     />
@@ -354,6 +365,13 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
   const busy = useStreamlineStore((s) => s.busy[video.id])
   const save = (patch: Parameters<typeof update>[1]) => update(video.id, patch)
   // A new Instagram link is looked up straight away: cover, account, likes.
+  const autoTried = useRef(false)
+  useEffect(() => {
+    if (autoTried.current || busy) return
+    if (!isInstagramPost(video.link) || video.lookup || video.screenshotPath) return
+    autoTried.current = true
+    lookupReel(video.id)
+  }, [video.link, video.lookup, video.screenshotPath, video.id, busy, lookupReel])
   const saveLink = async (link: string) => {
     await save({ link })
     if (isInstagramPost(link)) await lookupReel(video.id)
@@ -389,7 +407,7 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
             <label>
               <span className={labelCls}>{t('cp_link')}</span>
               <div className="flex items-center gap-1">
-                <SavedField value={video.link} onSave={saveLink} placeholder="https://www.instagram.com/reel/…" />
+                <SavedField value={video.link} onSave={saveLink} saveOnPaste placeholder="https://www.instagram.com/reel/…" />
                 {video.link && (
                   <a href={video.link} target="_blank" rel="noreferrer" className="p-1.5 rounded-md text-text-subtle hover:text-primary hover:bg-surface-2 flex-shrink-0" title={video.link}>
                     <ExternalLink size={13} />
@@ -421,6 +439,13 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
             </label>
           </div>
           <LookupLine video={video} busy={busy} onRetry={() => lookupReel(video.id)} />
+          {/* Any Instagram link whose picture is not the reel's own cover yet can fetch it. */}
+          {isInstagramPost(video.link) && video.coverSource !== 'cover' && !video.lookup && !busy && (
+            <button onClick={() => lookupReel(video.id)} className={btnSecondary}>
+              <ImagePlus size={13} />
+              {t('cp_fetchCover')}
+            </button>
+          )}
 
           <label className="block">
             <span className={labelCls}>{t('cp_description')}</span>
