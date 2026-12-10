@@ -68,7 +68,7 @@ const REVIEW_SYSTEM = (language: string) => `You review one reference video prop
 Decide whether to REFUSE it and what to WARN about. Any refusal sends the video to a person, who can still approve it. Refuse only for these reasons, and be strict about them:
 
 1. "link": only when the image is a SCREENSHOT of the post: it is not of an Instagram post or reel that is a video (a still photo, a carousel of photos, a profile page, an error or "unavailable" page, a private account, or something that is not Instagram), or the account name or the like count cannot be read from it. When the image is the reel's COVER or a frame from it, the account and likes were already looked up: never refuse "link" because of the image.
-2. "repeat": the same idea or format was already used for THIS client in an earlier plan, even with a different reference video: the same core mechanic (for example a product in stop motion, a numbered tray where you "can only choose one", one sizzling shot with no cuts, raw-to-plate preparation with only real sound, a voice explaining one ingredient). Name the earlier video and its month.
+2. "repeat": the same idea or format was already used for THIS client in an earlier plan, even with a different reference video: the same core mechanic (for example a product in stop motion, a numbered tray where you "can only choose one", one sizzling shot with no cuts, raw-to-plate preparation with only real sound, a voice explaining one ingredient). Only lines marked THIS CLIENT count; a use for any other client is a warning, never a refusal. Name the earlier video and its month, and give its line's code (for example "H3") as "ref".
 3. "filmable": the description cannot be filmed as written. It must say what is in the frame, how it is shot (angle, one take or cuts, sound or music, text on screen) and the order of the shots. The test: would the videographer have to ask "what do I film?". Do not refuse a short description that answers those.
 4. "analysis": the analysis describes the video but does not explain why people watch, rewatch, comment or share it (a hook, a loop, a situation people recognise, curiosity, real sound...). "Looks beautiful", "lots of likes" or a list of things to copy fail.
 5. "client_rule": it breaks one of the client's rules, listed below.
@@ -85,7 +85,8 @@ Warn (the video still passes) about:
 When the image is a screenshot, read from it the account name as shown and the like count, written the European Portuguese way: "820 gostos", "2.512 gostos", "21,1 mil gostos", "443 mil gostos". If it shows views or reposts instead of likes, use that: "1.500 republicações", "30 mil visualizações". Use "" for anything you cannot read, and "" for both when the image is a cover or a frame.
 
 Reply with one JSON object, exactly:
-{"account": string, "metric": string, "refusals": [{"rule": string, "reason": string}], "warnings": [{"kind": string, "message": string}]}
+{"account": string, "metric": string, "refusals": [{"rule": string, "reason": string, "ref": string}], "warnings": [{"kind": string, "message": string}]}
+("ref" only for "repeat".)
 Write each reason and message as one short sentence in ${language}. Empty arrays when there is nothing to say.`
 
 const EXAMPLES = `{"title": "Sanduíche em stop motion", "idea": "O sanduíche monta-se e desmonta-se sozinho em stop motion, camada a camada, num ritmo rápido e com música leve. No fim, um plano fechado e cinematográfico mostra-o pronto, de perto.", "why": "Os cortes rápidos do início prendem a atenção logo nos primeiros segundos. O plano final faz o resto: mostra o produto tão de perto que dá fome, e vende sem precisar de uma palavra.", "needs": "1 sanduíche e 1 pessoa para ajudar a preparar e segurar."}
@@ -276,7 +277,7 @@ async function review(db: SupabaseClient, ai: OpenAI, videoId: string, language:
 
   const historyBlock = history.length
     ? `Earlier plans:
-${history.map((h) => `- ${h.mine ? 'THIS CLIENT' : h.client}, ${h.when}: "${h.title}": ${h.idea}`).join('\n')}`
+${history.map((h, i) => `[H${i + 1}] ${h.mine ? 'THIS CLIENT' : h.client}, ${h.when}: "${h.title}": ${h.idea}`).join('\n')}`
     : 'Earlier plans: none.'
 
   const userText = `${clientBlock(client)}
@@ -326,10 +327,21 @@ ${[...refusals.map((r) => `- ${r.rule}: ${r.reason}`), ...warnings.map((w) => `-
 
   const out = await ask(ai, REVIEW_SYSTEM(language), content)
   const seen = new Set(refusals.map((r) => r.rule))
-  for (const r of (out.refusals ?? []) as Finding[]) {
+  for (const r of (out.refusals ?? []) as (Finding & { ref?: string })[]) {
     if (!r?.reason) continue
     if (r.rule === 'link' && seen.has('link')) continue
     if (r.rule === 'repeat' && seen.has('repeat')) continue
+    if (r.rule === 'repeat') {
+      // Checked, not trusted: a repeat has to be this client's own earlier
+      // video. One for another client is the "other_client" warning.
+      const n = Number(String(r.ref ?? '').replace(/\D/g, ''))
+      const cited = n >= 1 && n <= history.length ? history[n - 1] : null
+      const namesOther = history.some((h) => !h.mine && String(r.reason).includes(h.client))
+      if ((cited && !cited.mine) || (!cited && namesOther && !String(r.reason).includes(client.name))) {
+        warnings.push({ kind: 'other_client', message: String(r.reason) })
+        continue
+      }
+    }
     refusals.push({ rule: String(r.rule ?? ''), reason: String(r.reason) })
   }
   for (const w of (out.warnings ?? []) as Finding[]) {
@@ -560,7 +572,15 @@ async function lookup(db: SupabaseClient, videoId: string) {
   const items = await apify(token, `/datasets/${run.defaultDatasetId}/items?clean=true&format=json`).catch(() => []) as Row[]
   // The run's final record: what was charged is counted as the run ends.
   const final = (await apify(token, `/actor-runs/${run.id}`).catch(() => ({ data: run }))).data ?? run
-  const cost = runCost(final)
+  const recorded = runCost(final) ?? 0
+  // Apify counts the reel itself a moment after the run ends, so the record
+  // can still show only the start fee; what the run is priced at is the floor.
+  const prices: Row = final?.pricingInfo?.pricingPerEvent?.actorChargeEvents ?? {}
+  const itemCount = Array.isArray(items) ? items.filter((i) => i && !i.error).length : 0
+  const priced =
+    (typeof prices['actor-start']?.eventPriceUsd === 'number' ? prices['actor-start'].eventPriceUsd : 0) +
+    itemCount * (typeof prices.reel?.eventPriceUsd === 'number' ? prices.reel.eventPriceUsd : 0)
+  const cost = Math.round(Math.max(recorded, priced) * 1e6) / 1e6 || null
   const costInfo = {
     ...runInfo,
     costUsd: cost,
@@ -619,7 +639,12 @@ async function lookup(db: SupabaseClient, videoId: string) {
 
   // The previous picture goes once the new one is in.
   const old = video.screenshot_path as string | null
-  const reset = { status: 'draft', approved_at: null, approved_by: null }
+  // A lookup only adds the picture and fills in the source. It never changes
+  // a video's approval, and once a video is approved its account and likes
+  // stay as they were approved (the PDF's, for a plan already sent).
+  const settled = video.status !== 'draft'
+  const account = settled && video.account ? video.account : username
+  const likesText = settled && video.metric ? video.metric : metric
 
   if (best) {
     const ext = best.type.includes('png') ? 'png' : best.type.includes('webp') ? 'webp' : 'jpg'
@@ -629,11 +654,10 @@ async function lookup(db: SupabaseClient, videoId: string) {
       .upload(path, best.bytes, { contentType: best.type || 'image/jpeg' })
     if (error) return failed('failed', `Could not store the cover: ${error.message}`, costInfo)
     const saved = await save(db, videoId, {
-      ...reset,
       screenshot_path: path,
       cover_source: 'cover',
-      account: username,
-      metric,
+      account,
+      metric: likesText,
       lookup: { ...base, coverField: best.field, coverWidth: best.w, coverHeight: best.h },
       updated_at: at,
     })
@@ -648,8 +672,8 @@ async function lookup(db: SupabaseClient, videoId: string) {
   if (!clip) {
     return {
       video: await save(db, videoId, {
-        account: username,
-        metric,
+        account,
+        metric: likesText,
         lookup: { ...base, status: 'no_cover', message: 'No 9:16 cover came back, and the video could not be fetched.' },
         updated_at: at,
       }),
@@ -660,8 +684,8 @@ async function lookup(db: SupabaseClient, videoId: string) {
   if (tmpErr) return failed('failed', `Could not hold the video for a frame: ${tmpErr.message}`, costInfo)
   const { data: signed } = await db.storage.from('streamline').createSignedUrl(tmpPath, 10 * 60)
   const saved = await save(db, videoId, {
-    account: username,
-    metric,
+    account,
+    metric: likesText,
     lookup: { ...base, status: 'ok', needsFrame: true },
     updated_at: at,
   })

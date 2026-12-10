@@ -186,7 +186,7 @@ export function ContentPlanBuilder() {
           ))}
 
           {videos.map((v) => (
-            <VideoSlot key={v.id} video={v} lang={lang} />
+            <VideoSlot key={v.id} video={v} lang={lang} autoLookup={!plan.imported} />
           ))}
 
           <PageOneCard plan={plan} videos={videos} />
@@ -357,7 +357,7 @@ function Frame({ video }: { video: StreamlinePlanVideo }) {
   )
 }
 
-function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }) {
+function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; lang: string; autoLookup: boolean }) {
   const { t } = useT()
   const update = useStreamlineStore((s) => s.updatePlanVideo)
   const runAi = useStreamlineStore((s) => s.runAi)
@@ -367,11 +367,13 @@ function VideoSlot({ video, lang }: { video: StreamlinePlanVideo; lang: string }
   // A new Instagram link is looked up straight away: cover, account, likes.
   const autoTried = useRef(false)
   useEffect(() => {
-    if (autoTried.current || busy) return
+    if (autoTried.current || busy || !autoLookup) return
+    // Only a video still being worked on: never history, never an approved one.
+    if (video.status !== 'draft') return
     if (!isInstagramPost(video.link) || video.lookup || video.screenshotPath) return
     autoTried.current = true
     lookupReel(video.id)
-  }, [video.link, video.lookup, video.screenshotPath, video.id, busy, lookupReel])
+  }, [video.link, video.lookup, video.screenshotPath, video.status, video.id, busy, autoLookup, lookupReel])
   const saveLink = async (link: string) => {
     await save({ link })
     if (isInstagramPost(link)) await lookupReel(video.id)

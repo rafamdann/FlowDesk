@@ -256,6 +256,12 @@ const batchColumns: Record<keyof BatchPatch, string> = {
 
 const me = () => useAuthStore.getState().currentUser?.id ?? null
 
+/**
+ * Reel lookups, one after another. Apify's plan allows 5 runs at a time, and
+ * opening a plan once started one per video at once; the rest failed.
+ */
+let lookupQueue: Promise<unknown> = Promise.resolve()
+
 export type ClientPatch = Partial<
   Pick<StreamlineClient, 'rules' | 'facts' | 'defaultTime' | 'defaultLocation' | 'defaultVideographer' | 'theme'>
 >
@@ -719,7 +725,8 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
       if (old) await supabase.storage.from('streamline').remove([old])
     },
 
-    lookupReel: async (videoId) => {
+    lookupReel: (videoId) => {
+      const job = async () => {
       const setBusy = (what: string | null) =>
         set((s) => {
           const busy = { ...s.busy }
@@ -751,6 +758,12 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
         if (frame?.path) await supabase.storage.from('streamline').remove([frame.path])
         setBusy(null)
       }
+      }
+      // Queued behind any lookup already running, and shown as under way at once.
+      set((s) => ({ busy: { ...s.busy, [videoId]: 'lookup' } }))
+      const run = lookupQueue.then(job)
+      lookupQueue = run.catch(() => {})
+      return run
     },
 
     frameUrl: async (path) => {
