@@ -584,21 +584,27 @@ export function Sidebar() {
               </div>
             )}
 
-            {/* Choosing what is in the main bar. Quiet, at the end of the
-                list: it is set once, not used every day. */}
-            <button
-              onClick={startEditing}
-              title={mini ? t('ui_editSidebar') : undefined}
-              className={`w-full flex items-center rounded-lg text-xs text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors ${
-                mini ? 'justify-center h-9 mt-1' : 'gap-2 px-3 py-2 mt-1'
-              }`}
-            >
-              <Pencil size={13} />
-              {!mini && t('ui_editSidebar')}
-            </button>
           </>
         )}
       </nav>
+
+      {/* Choosing what is in the main bar. Pinned at the bottom of the panel,
+          above the footer, so it stays in the same place however long the
+          list is. Hidden while editing: Save and Cancel are the way out. */}
+      {!editing && (
+        <div className={`pb-1 ${mini ? 'px-2' : 'px-3'}`}>
+          <button
+            onClick={startEditing}
+            title={mini ? t('ui_editSidebar') : undefined}
+            className={`w-full flex items-center rounded-lg text-xs text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors ${
+              mini ? 'justify-center h-9' : 'gap-2 px-3 py-2'
+            }`}
+          >
+            <Pencil size={13} />
+            {!mini && t('ui_editSidebar')}
+          </button>
+        </div>
+      )}
 
       {/* Notifications + language + user */}
       <div className={`border-t border-border py-3 space-y-2 ${mini ? 'px-2' : 'px-3'}`}>
