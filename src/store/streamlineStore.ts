@@ -140,6 +140,9 @@ export interface StreamlineVideo {
   title: string
   /** The link to the video itself, to watch before approving. */
   url: string | null
+  /** Rejected: waiting for a new version, which arrives as a new link. */
+  rejectedAt: string | null
+  rejectedBy: string | null
   internalApprovedAt: string | null
   internalApprovedBy: string | null
   externalApprovedAt: string | null
@@ -226,6 +229,8 @@ const toVideo = (r: any): StreamlineVideo => ({
   position: r.position,
   title: r.title,
   url: r.url ?? null,
+  rejectedAt: r.rejected_at ?? null,
+  rejectedBy: r.rejected_by ?? null,
   internalApprovedAt: r.internal_approved_at,
   internalApprovedBy: r.internal_approved_by,
   externalApprovedAt: r.external_approved_at,
@@ -385,6 +390,8 @@ interface StreamlineState {
   /** Saves part of a batch, making the batch first if this is its first entry. */
   updateBatch: (clientId: string, month: string, half: 1 | 2, patch: BatchPatch) => Promise<void>
   setVideoUrl: (id: string, url: string | null) => Promise<void>
+  /** Rejects a video (both approvals cleared, the note added to its editing notes), or lifts it. */
+  setRejected: (id: string, rejected: boolean, note?: string) => Promise<void>
   /** Lists the batch's Drive folder and gives each video the link of its file. */
   syncDrive: (batchId: string) => Promise<void>
   /** Reads a batch's list again: the database fills it from the content plan. */
@@ -512,12 +519,36 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
 
     setVideoUrl: async (id, url) => {
       const prev = get().videos
-      set({ videos: prev.map((v) => (v.id === id ? { ...v, url } : v)) })
-      const { error } = await supabase.from('streamline_videos').update({ url }).eq('id', id)
+      const current = prev.find((v) => v.id === id)
+      // A different link is a new version: a rejected video stops waiting.
+      const lift = !!current?.rejectedAt && !!url && url !== current.url
+      set({ videos: prev.map((v) => (v.id === id ? { ...v, url, ...(lift ? { rejectedAt: null, rejectedBy: null } : {}) } : v)) })
+      const row: Record<string, unknown> = { url }
+      if (lift) Object.assign(row, { rejected_at: null, rejected_by: null })
+      const { error } = await supabase.from('streamline_videos').update(row).eq('id', id)
       if (error) {
         set({ videos: prev })
         fail('could not save the link', error.message)
       }
+    },
+
+    setRejected: async (id, rejected, note) => {
+      const prev = get().videos
+      const at = rejected ? new Date().toISOString() : null
+      const by = rejected ? me() : null
+      const patch = rejected
+        ? { rejectedAt: at, rejectedBy: by, internalApprovedAt: null, internalApprovedBy: null, externalApprovedAt: null, externalApprovedBy: null }
+        : { rejectedAt: null, rejectedBy: null }
+      set({ videos: prev.map((v) => (v.id === id ? { ...v, ...patch } : v)) })
+      const row = rejected
+        ? { rejected_at: at, rejected_by: by, internal_approved_at: null, internal_approved_by: null, external_approved_at: null, external_approved_by: null }
+        : { rejected_at: null, rejected_by: null }
+      const { error } = await supabase.from('streamline_videos').update(row).eq('id', id)
+      if (error) {
+        set({ videos: prev })
+        return fail('could not save the rejection', error.message)
+      }
+      if (rejected && note?.trim()) await get().addFeedback(id, note)
     },
 
     syncDrive: async (batchId) => {

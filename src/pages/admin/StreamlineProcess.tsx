@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import {
-  Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Plus, X, MessageSquare, Workflow,
+  Ban, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Plus, Undo2, X, MessageSquare, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
@@ -254,6 +254,8 @@ function BatchFlow({
   const allPlanVideos = useStreamlineStore((s) => s.planVideos)
   const planVideos = plan ? allPlanVideos.filter((v) => v.planId === plan.id) : []
   const planApproved = planVideos.filter((v) => v.status === 'approved').length
+  /** The content plan's reference video for each number, to compare with the new one. */
+  const referenceOf = (position: number) => planVideos.find((p) => p.position === position)?.link || null
   const navigate = useNavigate()
   const openBuilder = () => navigate(`/admin/streamline/plan/${client.id}/${month}/${half}`)
   const me = useAuthStore((s) => s.currentUser?.id ?? null)
@@ -391,43 +393,81 @@ function BatchFlow({
               {/* Which box is which, once above the list. */}
               <div className="flex items-center gap-2 px-2 pb-0.5 text-[10px] text-text-subtle">
                 <span className="flex-1" />
+                <span className="w-10 text-center">{t('sl_colReference')}</span>
                 <span className="w-24 text-center">{t('sl_colLink')}</span>
                 <span className="w-9 text-center" title={t('sl_approveInternal')}>{t('sl_colInternal')}</span>
                 <span className="w-9 text-center" title={t('sl_approveClient')}>{t('sl_colClient')}</span>
+                <span className="w-6" />
               </div>
               <ol className="space-y-0.5">
                 {videos.map((v, i) => (
-                  <li key={v.id} className="flex items-center gap-2 px-2 py-1 rounded-md text-xs hover:bg-surface-2 transition-colors">
-                    {/* The title opens the video's feedback. Titles come from the content plan. */}
+                  <li
+                    key={v.id}
+                    className={`flex items-center gap-2 px-2 py-1 rounded-md text-xs transition-colors ${
+                      v.rejectedAt ? 'bg-danger-bg' : 'hover:bg-surface-2'
+                    }`}
+                  >
+                    {/* The title opens the video: editing notes, approvals, rejection. Titles come from the content plan. */}
                     <button
                       onClick={() => setOpenVideo(v.id)}
                       className="flex-1 min-w-0 flex items-center gap-2 text-left"
-                      title={v.title}
+                      title={v.rejectedAt ? `${v.title}: ${t('sl_rejectedWaiting')}` : v.title}
                     >
                       <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
-                      <span className="flex-1 min-w-0 truncate text-text-main">{v.title}</span>
-                      <FeedbackCount videoId={v.id} />
+                      <span className={`flex-1 min-w-0 truncate ${v.rejectedAt ? 'text-danger' : 'text-text-main'}`}>
+                        {v.title}
+                        {v.rejectedAt && <span className="ml-1 text-[10px] font-medium">· {t('sl_rejected')}</span>}
+                      </span>
+                      <NotesCount videoId={v.id} />
                     </button>
+                    <span className="w-10 flex justify-center flex-shrink-0">
+                      {referenceOf(v.position) ? (
+                        <a
+                          href={referenceOf(v.position)!}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-surface-2 text-[10px] text-text-muted hover:text-primary"
+                          title={`${t('sl_reference')}: ${referenceOf(v.position)}`}
+                        >
+                          <ExternalLink size={10} />
+                          {t('sl_refShort')}
+                        </a>
+                      ) : (
+                        <span className="text-text-subtle">–</span>
+                      )}
+                    </span>
                     <span className="w-24 flex-shrink-0">
                       <VideoLink value={v.url} onSave={(url) => setVideoUrl(v.id, url)} />
                     </span>
                     <span className="w-9 flex justify-center">
                       <input
                         type="checkbox"
+                        disabled={!!v.rejectedAt}
                         checked={!!v.internalApprovedAt}
                         onChange={(e) => setApproval(v.id, 'internal', e.target.checked)}
-                        title={v.internalApprovedAt ? t('sl_internalApproved') : t('sl_approveInternal')}
-                        className="w-3.5 h-3.5 accent-primary cursor-pointer"
+                        title={v.rejectedAt ? t('sl_rejectedWaiting') : v.internalApprovedAt ? t('sl_internalApproved') : t('sl_approveInternal')}
+                        className="w-3.5 h-3.5 accent-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                       />
                     </span>
                     <span className="w-9 flex justify-center">
                       <input
                         type="checkbox"
+                        disabled={!!v.rejectedAt}
                         checked={!!v.externalApprovedAt}
                         onChange={(e) => setApproval(v.id, 'external', e.target.checked)}
-                        title={v.externalApprovedAt ? t('sl_clientApproved') : t('sl_approveClient')}
-                        className="w-3.5 h-3.5 accent-success cursor-pointer"
+                        title={v.rejectedAt ? t('sl_rejectedWaiting') : v.externalApprovedAt ? t('sl_clientApproved') : t('sl_approveClient')}
+                        className="w-3.5 h-3.5 accent-success cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                       />
+                    </span>
+                    {/* Reject: opens the video to say what has to change. */}
+                    <span className="w-6 flex justify-center">
+                      <button
+                        onClick={() => setOpenVideo(v.id)}
+                        className={`p-0.5 rounded ${v.rejectedAt ? 'text-danger' : 'text-text-subtle hover:text-danger'}`}
+                        title={v.rejectedAt ? t('sl_rejectedWaiting') : t('sl_reject')}
+                      >
+                        <Ban size={12} />
+                      </button>
                     </span>
                   </li>
                 ))}
@@ -469,6 +509,7 @@ function BatchFlow({
         <VideoDialog
           video={video}
           number={videos.findIndex((v) => v.id === video.id) + 1}
+          reference={referenceOf(video.position)}
           onClose={() => setOpenVideo(null)}
         />
       )}
@@ -704,22 +745,30 @@ function LinkField({
 }
 
 /** How much feedback a video has, when it has any. */
-function FeedbackCount({ videoId }: { videoId: string }) {
+/** How many editing notes a video has: always shown, so the notes can be found. */
+function NotesCount({ videoId }: { videoId: string }) {
+  const { t } = useT()
   const count = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === videoId).length)
-  if (!count) return null
   return (
-    <span className="flex items-center gap-0.5 text-[10px] text-text-subtle flex-shrink-0">
+    <span
+      className={`flex items-center gap-0.5 text-[10px] flex-shrink-0 ${count ? 'text-primary' : 'text-text-subtle'}`}
+      title={t('sl_feedback')}
+    >
       <MessageSquare size={10} />
-      {count}
+      {count || ''}
     </span>
   )
 }
 
-// ─── One video: approvals and feedback ──────────────────────────────────────
+// ─── One video: approvals, rejection, editing notes ──────────────────────────────────────
 
-function VideoDialog({ video, number, onClose }: { video: StreamlineVideo; number: number; onClose: () => void }) {
+function VideoDialog({
+  video, number, reference, onClose,
+}: { video: StreamlineVideo; number: number; reference: string | null; onClose: () => void }) {
   const { t, dateLocale } = useT()
-  const { setApproval, addFeedback } = useStreamlineStore()
+  const { setApproval, addFeedback, setRejected } = useStreamlineStore()
+  const [rejecting, setRejecting] = useState(false)
+  const [reason, setReason] = useState('')
   const allFeedback = useStreamlineStore((s) => s.feedback)
   const feedback = allFeedback.filter((f) => f.videoId === video.id)
   const employees = useEmployeeStore((s) => s.employees)
@@ -765,26 +814,84 @@ function VideoDialog({ video, number, onClose }: { video: StreamlineVideo; numbe
         <div className="flex items-center gap-2 mb-4">
           <span className="text-text-subtle text-sm tabular-nums">{t('sl_video').replace('{n}', String(number))}</span>
           <h3 className="flex-1 min-w-0 truncate px-2 py-1 text-text-main font-semibold text-base">{video.title}</h3>
-          {video.url && (
-            <a
-              href={video.url}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-primary hover:bg-primary-light"
-            >
-              <ExternalLink size={12} />
-              {t('sl_watch')}
-            </a>
-          )}
           <button onClick={onClose} className="text-text-subtle hover:text-text-main p-1 rounded" title={t('ui_close')}>
             <X size={16} />
           </button>
         </div>
 
-        <div className="flex gap-2 mb-4">
-          {approval('internal')}
-          {approval('external')}
+        {/* The reference from the content plan beside the new video. */}
+        <div className="flex gap-2 mb-3">
+          {reference ? (
+            <a href={reference} target="_blank" rel="noreferrer" className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-surface-2 text-xs text-text-main hover:text-primary">
+              <ExternalLink size={12} />
+              {t('sl_reference')}
+            </a>
+          ) : (
+            <span className="flex-1 px-3 py-2 rounded-lg bg-surface-2 text-xs text-text-subtle text-center">{t('sl_noReference')}</span>
+          )}
+          {video.url ? (
+            <a href={video.url} target="_blank" rel="noreferrer" className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary-light text-xs text-primary font-medium hover:underline">
+              <ExternalLink size={12} />
+              {t('sl_newVideo')}
+            </a>
+          ) : (
+            <span className="flex-1 px-3 py-2 rounded-lg bg-surface-2 text-xs text-text-subtle text-center">{t('sl_noVideoYet')}</span>
+          )}
         </div>
+
+        {video.rejectedAt ? (
+          <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-danger-bg text-danger text-xs">
+            <Ban size={13} className="flex-shrink-0" />
+            <span className="flex-1">
+              {t('sl_rejectedOn').replace('{date}', format(parseISO(video.rejectedAt), 'd MMM', dateLocale))} {t('sl_rejectedWaiting')}
+            </span>
+            <button onClick={() => setRejected(video.id, false)} className="flex items-center gap-1 underline underline-offset-2 hover:no-underline">
+              <Undo2 size={12} />
+              {t('sl_undoReject')}
+            </button>
+          </div>
+        ) : rejecting ? (
+          <form
+            className="mb-4 space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setRejected(video.id, true, reason).then(() => {
+                setRejecting(false)
+                setReason('')
+              })
+            }}
+          >
+            <textarea
+              autoFocus
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={2}
+              placeholder={t('sl_rejectReason')}
+              className="w-full px-3 py-2 rounded-lg border border-danger/40 bg-bg text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-danger/20 resize-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRejecting(false)} className="px-2.5 py-1.5 rounded-lg border border-border text-xs text-text-muted">
+                {t('ui_cancel')}
+              </button>
+              <button type="submit" className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-danger text-white text-xs font-medium">
+                <Ban size={12} />
+                {t('sl_reject')}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex gap-2 mb-4">
+            {approval('internal')}
+            {approval('external')}
+            <button
+              onClick={() => setRejecting(true)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-border text-text-muted hover:border-danger/50 hover:text-danger"
+            >
+              <Ban size={13} />
+              {t('sl_reject')}
+            </button>
+          </div>
+        )}
 
         <h4 className="text-text-main text-sm font-medium mb-2">{t('sl_feedback')}</h4>
         <div className="flex-1 min-h-0 overflow-y-auto space-y-2 mb-3">

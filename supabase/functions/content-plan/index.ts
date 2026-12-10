@@ -720,6 +720,8 @@ interface DriveFile {
   id: string
   name: string
   link: string
+  /** ISO time the file last changed: of two files for one video, the newer wins. */
+  modified?: string
 }
 
 /**
@@ -731,7 +733,9 @@ function matchFiles(files: DriveFile[], videos: { position: number; title: strin
   const out = new Map<number, DriveFile>()
   const used = new Set<string>()
   const positions = new Set(videos.map((v) => v.position))
-  for (const f of [...files].sort((x, y) => x.name.localeCompare(y.name))) {
+  // Newest first: a re-edit uploaded beside the rejected cut is the one taken.
+  const newestFirst = [...files].sort((x, y) => (y.modified ?? '').localeCompare(x.modified ?? '') || x.name.localeCompare(y.name))
+  for (const f of newestFirst) {
     const n = leadingNumber(f.name)
     if (n != null && positions.has(n) && !out.has(n)) {
       out.set(n, f)
@@ -741,12 +745,13 @@ function matchFiles(files: DriveFile[], videos: { position: number; title: strin
   const pairs: { position: number; file: DriveFile; score: number }[] = []
   for (const v of videos) {
     if (out.has(v.position) || /^v[ií]deo \d+$/i.test(v.title.trim())) continue
-    for (const f of files) {
+    for (const f of newestFirst) {
       if (used.has(f.id)) continue
       const score = likeness(f.name, v.title)
       if (score >= 0.5) pairs.push({ position: v.position, file: f, score })
     }
   }
+  // Best match first; equal scores keep the newer file (stable sort over newestFirst).
   pairs.sort((x, y) => y.score - x.score)
   for (const p of pairs) {
     if (out.has(p.position) || used.has(p.file.id)) continue
@@ -778,7 +783,7 @@ async function driveFolder(db: SupabaseClient, batchId: string) {
   do {
     const params = new URLSearchParams({
       q: `'${folderId}' in parents and trashed = false`,
-      fields: 'nextPageToken, files(id, name, mimeType, webViewLink)',
+      fields: 'nextPageToken, files(id, name, mimeType, webViewLink, modifiedTime)',
       pageSize: '200',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
@@ -799,6 +804,7 @@ async function driveFolder(db: SupabaseClient, batchId: string) {
         name: f.name,
         mimeType: f.mimeType ?? '',
         link: f.webViewLink ?? `https://drive.google.com/file/d/${f.id}/view`,
+        modified: f.modifiedTime ?? '',
       })
     }
     pageToken = page.nextPageToken ?? ''
@@ -819,7 +825,12 @@ async function driveFolder(db: SupabaseClient, batchId: string) {
     const file = matched.get(v.position)
     if (!file || v.url === file.link) continue
     if (v.url && !previous.has(v.url)) continue
-    const { error } = await db.from('streamline_videos').update({ url: file.link }).eq('id', v.id)
+    // A new link is a new version: a rejected video is waiting for one, so the
+    // rejection is lifted and the video goes back to waiting for approval.
+    const { error } = await db
+      .from('streamline_videos')
+      .update({ url: file.link, rejected_at: null, rejected_by: null })
+      .eq('id', v.id)
     if (error) throw new Error(`Could not save video ${v.position}'s link: ${error.message}`)
   }
 
