@@ -33,6 +33,7 @@ import { ProjectTodos } from './pages/admin/project/ProjectTodos'
 import { ProjectCalendar } from './pages/admin/project/ProjectCalendar'
 import { ProjectNotes } from './pages/admin/project/ProjectNotes'
 import { ProjectTeamLayout } from './pages/admin/project/ProjectTeamLayout'
+import { StreamlineProcess } from './pages/admin/StreamlineProcess'
 import { MyTasks } from './pages/employee/MyTasks'
 import { Toolbox } from './pages/employee/Toolbox'
 import { Guidelines } from './pages/employee/Guidelines'
@@ -215,6 +216,8 @@ export default function App() {
             <Route path="overview" element={<Overview />} />
             <Route path="chat" element={<Chat />} />
             <Route path="projects" element={<Projects />} />
+            {/* The agency's process per client: admins only, across projects. */}
+            <Route path="streamline" element={<StreamlineProcess />} />
             <Route path="projects/:projectId" element={<ProjectLayout />}>
               <Route index element={<Navigate to="about" replace />} />
               <Route path="about" element={<ProjectAbout />} />

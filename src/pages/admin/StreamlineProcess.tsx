@@ -1,0 +1,724 @@
+import React, { useEffect, useState } from 'react'
+import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
+import {
+  Check, ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, X, MessageSquare, Trash2, Workflow,
+} from 'lucide-react'
+import { useT } from '../../i18n/useT'
+import { useAuthStore } from '../../store/authStore'
+import { useEmployeeStore } from '../../store/employeeStore'
+import {
+  useStreamlineStore, type StreamlineClient, type StreamlineVideo,
+} from '../../store/streamlineStore'
+
+const inputCls =
+  'w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30'
+
+/** yyyy-MM-01 for the month a date is in. */
+const monthKey = (d: Date) => format(startOfMonth(d), 'yyyy-MM-01')
+
+/** A pasted address, made into one a browser can open. */
+const normaliseUrl = (raw: string) => {
+  const url = raw.trim()
+  if (!url) return null
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`
+}
+
+type StepState = 'done' | 'current' | 'upcoming'
+
+/**
+ * The streamline process: per client, two batches a month, two months on
+ * screen. Each batch is a flow chart, one step after another: the recording
+ * date, its approval, the content plan, the recording/editing plan, the Drive
+ * folder with the numbered videos, then feedback and approval per video,
+ * internal and the client's. Admins only.
+ */
+export function StreamlineProcess() {
+  const { t, dateLocale } = useT()
+  const { clients, loaded, error, load, clearError, addClient, renameClient } = useStreamlineStore()
+
+  useEffect(() => {
+    if (!loaded) load()
+  }, [loaded, load])
+
+  // The client open, kept between visits.
+  const [clientId, setClientId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('flowdesk:streamlineClient')
+    } catch {
+      return null
+    }
+  })
+  const client = clients.find((c) => c.id === clientId) ?? clients[0]
+  useEffect(() => {
+    if (!client) return
+    try {
+      localStorage.setItem('flowdesk:streamlineClient', client.id)
+    } catch {
+      // Not kept; nothing else changes.
+    }
+  }, [client])
+
+  // The first of the two months on screen: this month, until stepped.
+  const [start, setStart] = useState(() => startOfMonth(new Date()))
+  const months = [start, addMonths(start, 1)]
+  const isNow = monthKey(start) === monthKey(new Date())
+
+  const [adding, setAdding] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [rename, setRename] = useState('')
+
+  // A missing table reads as a setup step, not as a broken page.
+  const notRun = !!error && /does not exist|schema cache|relation/i.test(error)
+
+  return (
+    <div className="animate-fade-in">
+      <div className="flex items-start gap-3 mb-5">
+        <div className="w-10 h-10 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0">
+          <Workflow size={20} />
+        </div>
+        <div>
+          <h1 className="text-text-main font-semibold text-xl">{t('sl_title')}</h1>
+          <p className="text-text-muted text-sm">{t('sl_subtitle')}</p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-4 flex items-start gap-2 px-3 py-2 rounded-lg bg-danger/10 text-danger text-xs">
+          <span className="flex-1">{notRun ? t('sl_notRun') : error}</span>
+          <button onClick={clearError} className="p-0.5" title={t('ui_close')}>
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      {/* One tab per client. */}
+      <div className="border-b border-border flex items-end gap-0 mb-4 overflow-x-auto">
+        {clients.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => {
+              setClientId(c.id)
+              setRenaming(false)
+            }}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
+              client?.id === c.id
+                ? 'border-primary text-primary'
+                : 'border-transparent text-text-muted hover:text-text-main'
+            }`}
+          >
+            {c.name}
+          </button>
+        ))}
+        {adding ? (
+          <form
+            className="flex items-center gap-1 px-2 pb-1.5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              addClient(newName).then(() => {
+                setNewName('')
+                setAdding(false)
+              })
+            }}
+          >
+            <input
+              autoFocus
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder={t('sl_clientName')}
+              className={`${inputCls} w-44`}
+              onKeyDown={(e) => e.key === 'Escape' && setAdding(false)}
+            />
+            <button type="submit" className="p-1.5 rounded-md text-primary hover:bg-primary-light" title={t('sl_addClient')}>
+              <Check size={14} />
+            </button>
+            <button type="button" onClick={() => setAdding(false)} className="p-1.5 rounded-md text-text-subtle hover:bg-surface-2" title={t('ui_cancel')}>
+              <X size={14} />
+            </button>
+          </form>
+        ) : (
+          <button
+            onClick={() => setAdding(true)}
+            className="flex items-center gap-1 px-3 py-2.5 text-xs text-text-subtle hover:text-text-main whitespace-nowrap"
+          >
+            <Plus size={13} />
+            {t('sl_addClient')}
+          </button>
+        )}
+      </div>
+
+      {!loaded ? null : !client ? (
+        <p className="text-text-muted text-sm py-8 text-center">{t('sl_noClients')}</p>
+      ) : (
+        <>
+          {/* The client's name, renamable, and the two months on screen. */}
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            {renaming ? (
+              <form
+                className="flex items-center gap-1"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  renameClient(client.id, rename).then(() => setRenaming(false))
+                }}
+              >
+                <input autoFocus value={rename} onChange={(e) => setRename(e.target.value)} className={`${inputCls} w-56 text-sm`} />
+                <button type="submit" className="p-1.5 rounded-md text-primary hover:bg-primary-light" title={t('ui_save')}>
+                  <Check size={14} />
+                </button>
+                <button type="button" onClick={() => setRenaming(false)} className="p-1.5 rounded-md text-text-subtle hover:bg-surface-2" title={t('ui_cancel')}>
+                  <X size={14} />
+                </button>
+              </form>
+            ) : (
+              <h2 className="text-text-main font-semibold text-base flex items-center gap-1.5">
+                {client.name}
+                <button
+                  onClick={() => {
+                    setRename(client.name)
+                    setRenaming(true)
+                  }}
+                  className="p-1 rounded text-text-subtle hover:text-text-main hover:bg-surface-2"
+                  title={t('sl_rename')}
+                >
+                  <Pencil size={12} />
+                </button>
+              </h2>
+            )}
+            <div className="ml-auto flex items-center gap-1">
+              <button
+                onClick={() => setStart((s) => addMonths(s, -1))}
+                className="p-1.5 rounded-md text-text-muted hover:bg-surface-2"
+                title={t('sl_prev')}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span className="text-sm font-medium text-text-main px-1 capitalize">
+                {format(months[0], 'MMM yyyy', dateLocale)} – {format(months[1], 'MMM yyyy', dateLocale)}
+              </span>
+              <button
+                onClick={() => setStart((s) => addMonths(s, 1))}
+                className="p-1.5 rounded-md text-text-muted hover:bg-surface-2"
+                title={t('sl_next')}
+              >
+                <ChevronRight size={16} />
+              </button>
+              {!isNow && (
+                <button
+                  onClick={() => setStart(startOfMonth(new Date()))}
+                  className="ml-1 px-2.5 py-1 rounded-md text-xs font-medium text-text-muted hover:bg-surface-2 border border-border"
+                >
+                  {t('sl_today')}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-2">
+            {months.map((m) => (
+              <section key={monthKey(m)}>
+                <h3 className="text-text-main font-semibold text-sm mb-2 capitalize">{format(m, 'MMMM yyyy', dateLocale)}</h3>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {([1, 2] as const).map((half) => (
+                    <BatchFlow key={half} client={client} month={monthKey(m)} half={half} />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+// ─── One batch, as a flow chart ─────────────────────────────────────────────
+
+function BatchFlow({ client, month, half }: { client: StreamlineClient; month: string; half: 1 | 2 }) {
+  const { t, dateLocale } = useT()
+  const batch = useStreamlineStore((s) =>
+    s.batches.find((b) => b.clientId === client.id && b.month === month && b.half === half),
+  )
+  const allVideos = useStreamlineStore((s) => s.videos)
+  const videos = batch ? allVideos.filter((v) => v.batchId === batch.id).sort((a, b) => a.position - b.position) : []
+  const { updateBatch, addVideo } = useStreamlineStore()
+  const me = useAuthStore((s) => s.currentUser?.id ?? null)
+  const save = (patch: Parameters<typeof updateBatch>[3]) => updateBatch(client.id, month, half, patch)
+
+  const [openVideo, setOpenVideo] = useState<string | null>(null)
+  const [newVideo, setNewVideo] = useState('')
+
+  const internalCount = videos.filter((v) => v.internalApprovedAt).length
+  const externalCount = videos.filter((v) => v.externalApprovedAt).length
+
+  const done = [
+    !!batch?.recordingDate,
+    !!batch?.recordingApprovedAt,
+    !!batch?.contentPlanUrl,
+    !!batch?.editPlanUrl,
+    !!batch?.driveUrl && videos.length > 0,
+    videos.length > 0 && internalCount === videos.length,
+    videos.length > 0 && externalCount === videos.length,
+  ]
+  // The first step not done is the one being worked on.
+  const currentIdx = done.findIndex((d) => !d)
+  const stateOf = (i: number): StepState => (done[i] ? 'done' : i === currentIdx ? 'current' : 'upcoming')
+  const complete = currentIdx === -1
+
+  const steps: { title: string; body: React.ReactNode }[] = [
+    {
+      title: t('sl_step_date'),
+      body: (
+        <input
+          type="date"
+          value={batch?.recordingDate ?? ''}
+          onChange={(e) =>
+            // A new date is a new date to approve.
+            save({ recordingDate: e.target.value || null, recordingApprovedAt: null, recordingApprovedBy: null })
+          }
+          className={inputCls}
+        />
+      ),
+    },
+    {
+      title: t('sl_step_dateOk'),
+      body: batch?.recordingApprovedAt ? (
+        <div className="flex items-center gap-2 text-xs text-text-muted">
+          <span>{t('sl_approvedOn').replace('{date}', format(parseISO(batch.recordingApprovedAt), 'd MMM', dateLocale))}</span>
+          <button
+            onClick={() => save({ recordingApprovedAt: null, recordingApprovedBy: null })}
+            className="text-text-subtle hover:text-text-main underline-offset-2 hover:underline"
+          >
+            {t('sl_undo')}
+          </button>
+        </div>
+      ) : (
+        <button
+          disabled={!batch?.recordingDate}
+          onClick={() => save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })}
+          className="px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          title={batch?.recordingDate ? undefined : t('sl_setDateFirst')}
+        >
+          {t('sl_approveDate')}
+        </button>
+      ),
+    },
+    {
+      title: t('sl_step_contentPlan'),
+      body: <LinkField value={batch?.contentPlanUrl ?? null} onSave={(url) => save({ contentPlanUrl: url })} />,
+    },
+    {
+      title: t('sl_step_editPlan'),
+      body: <LinkField value={batch?.editPlanUrl ?? null} onSave={(url) => save({ editPlanUrl: url })} />,
+    },
+    {
+      title: t('sl_step_drive'),
+      body: (
+        <div className="space-y-2">
+          <LinkField
+            value={batch?.driveUrl ?? null}
+            placeholder={t('sl_driveLink')}
+            onSave={(url) => save({ driveUrl: url })}
+          />
+          {videos.length > 0 && (
+            <ol className="space-y-0.5">
+              {videos.map((v, i) => (
+                <li key={v.id}>
+                  <button
+                    onClick={() => setOpenVideo(v.id)}
+                    className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-left text-xs hover:bg-surface-2 transition-colors"
+                  >
+                    <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
+                    <span className="flex-1 min-w-0 truncate text-text-main">{v.title}</span>
+                    <ApprovalDots video={v} />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              addVideo(client.id, month, half, newVideo).then(() => setNewVideo(''))
+            }}
+            className="flex items-center gap-1"
+          >
+            <input
+              value={newVideo}
+              onChange={(e) => setNewVideo(e.target.value)}
+              placeholder={t('sl_addVideo')}
+              className={inputCls}
+            />
+            <button
+              type="submit"
+              disabled={!newVideo.trim()}
+              className="p-1.5 rounded-md text-primary hover:bg-primary-light disabled:opacity-30 flex-shrink-0"
+              title={t('sl_addVideo')}
+            >
+              <Plus size={14} />
+            </button>
+          </form>
+        </div>
+      ),
+    },
+    {
+      title: t('sl_step_internal'),
+      body: (
+        <VideoProgress videos={videos} count={internalCount} kind="internal" onOpen={setOpenVideo} />
+      ),
+    },
+    {
+      title: t('sl_step_external'),
+      body: (
+        <VideoProgress videos={videos} count={externalCount} kind="external" onOpen={setOpenVideo} />
+      ),
+    },
+  ]
+
+  const video = openVideo ? videos.find((v) => v.id === openVideo) : undefined
+
+  return (
+    <div className={`bg-surface rounded-xl border p-3 ${complete ? 'border-success/40' : 'border-border'}`}>
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-xs font-semibold text-text-main">{half === 1 ? t('sl_half1') : t('sl_half2')}</span>
+        {complete && (
+          <span className="flex items-center gap-1 text-[11px] font-medium text-success">
+            <Check size={12} />
+            {t('sl_complete')}
+          </span>
+        )}
+      </div>
+      <ol>
+        {steps.map((step, i) => (
+          <Step key={i} n={i + 1} state={stateOf(i)} title={step.title} last={i === steps.length - 1}>
+            {step.body}
+          </Step>
+        ))}
+      </ol>
+      {video && (
+        <VideoDialog
+          video={video}
+          number={videos.findIndex((v) => v.id === video.id) + 1}
+          onClose={() => setOpenVideo(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+/** One box of the flow chart, joined to the next by a line. */
+function Step({
+  n, state, title, last, children,
+}: { n: number; state: StepState; title: string; last: boolean; children: React.ReactNode }) {
+  return (
+    <li className="relative flex gap-2.5">
+      {/* The line down to the next step: coloured once this one is done. */}
+      {!last && (
+        <span
+          className={`absolute left-[11px] top-6 bottom-0 w-0.5 ${state === 'done' ? 'bg-success/60' : 'bg-border'}`}
+          aria-hidden
+        />
+      )}
+      <span
+        className={`relative z-[1] w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-semibold ${
+          state === 'done'
+            ? 'bg-success text-white'
+            : state === 'current'
+              ? 'bg-primary text-white ring-4 ring-primary/15'
+              : 'bg-surface-2 text-text-subtle border border-border'
+        }`}
+      >
+        {state === 'done' ? <Check size={12} /> : n}
+      </span>
+      <div className={`flex-1 min-w-0 ${last ? 'pb-0' : 'pb-4'} ${state === 'upcoming' ? 'opacity-60 focus-within:opacity-100 hover:opacity-100' : ''}`}>
+        <p className={`text-xs font-medium mb-1.5 leading-6 ${state === 'current' ? 'text-primary' : 'text-text-main'}`}>{title}</p>
+        {children}
+      </div>
+    </li>
+  )
+}
+
+/** A link to a document: pasted once, then opened from here. */
+function LinkField({
+  value, onSave, placeholder,
+}: { value: string | null; onSave: (url: string | null) => void; placeholder?: string }) {
+  const { t } = useT()
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+
+  if (value && !editing) {
+    let label = value
+    try {
+      label = new URL(value).hostname.replace(/^www\./, '')
+    } catch {
+      // Shown as typed.
+    }
+    return (
+      <div className="flex items-center gap-1 min-w-0">
+        <a
+          href={value}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1 min-w-0 px-2 py-1 rounded-md bg-surface-2 text-xs text-primary hover:underline"
+          title={value}
+        >
+          <ExternalLink size={11} className="flex-shrink-0" />
+          <span className="truncate">{label}</span>
+        </a>
+        <button
+          onClick={() => {
+            setDraft(value)
+            setEditing(true)
+          }}
+          className="p-1 rounded text-text-subtle hover:text-text-main hover:bg-surface-2 flex-shrink-0"
+          title={t('ui_edit')}
+        >
+          <Pencil size={11} />
+        </button>
+      </div>
+    )
+  }
+
+  const commit = () => {
+    const url = normaliseUrl(draft)
+    if (url !== value) onSave(url)
+    setEditing(false)
+  }
+
+  return (
+    <input
+      autoFocus={editing}
+      value={editing ? draft : ''}
+      onFocus={() => {
+        if (!editing) {
+          setDraft('')
+          setEditing(true)
+        }
+      }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        if (e.key === 'Escape') setEditing(false)
+      }}
+      placeholder={placeholder ?? t('sl_pasteLink')}
+      className={inputCls}
+    />
+  )
+}
+
+/** Internal (I) and client (C) approval of one video, as two small marks. */
+function ApprovalDots({ video }: { video: StreamlineVideo }) {
+  const { t } = useT()
+  const feedback = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === video.id).length)
+  return (
+    <span className="flex items-center gap-1 flex-shrink-0">
+      {feedback > 0 && (
+        <span className="flex items-center gap-0.5 text-[10px] text-text-subtle mr-0.5">
+          <MessageSquare size={10} />
+          {feedback}
+        </span>
+      )}
+      <span
+        title={video.internalApprovedAt ? t('sl_internalApproved') : t('sl_approveInternal')}
+        className={`w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center ${
+          video.internalApprovedAt ? 'bg-success text-white' : 'bg-surface-2 text-text-subtle border border-border'
+        }`}
+      >
+        I
+      </span>
+      <span
+        title={video.externalApprovedAt ? t('sl_clientApproved') : t('sl_approveClient')}
+        className={`w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center ${
+          video.externalApprovedAt ? 'bg-success text-white' : 'bg-surface-2 text-text-subtle border border-border'
+        }`}
+      >
+        C
+      </span>
+    </span>
+  )
+}
+
+/** How many videos are approved, and which, each a way into its feedback. */
+function VideoProgress({
+  videos, count, kind, onOpen,
+}: { videos: StreamlineVideo[]; count: number; kind: 'internal' | 'external'; onOpen: (id: string) => void }) {
+  const { t } = useT()
+  if (videos.length === 0) return <p className="text-xs text-text-subtle">{t('sl_addVideosFirst')}</p>
+  return (
+    <div>
+      <div className="flex items-center gap-2 mb-1.5">
+        <div className="flex-1 h-1.5 rounded-full bg-surface-2 overflow-hidden">
+          <div
+            className={`h-full transition-all ${count === videos.length ? 'bg-success' : 'bg-primary'}`}
+            style={{ width: `${(count / videos.length) * 100}%` }}
+          />
+        </div>
+        <span className="text-[11px] text-text-muted tabular-nums">
+          {t('sl_progress').replace('{n}', String(count)).replace('{total}', String(videos.length))}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {videos.map((v, i) => {
+          const ok = kind === 'internal' ? !!v.internalApprovedAt : !!v.externalApprovedAt
+          return (
+            <button
+              key={v.id}
+              onClick={() => onOpen(v.id)}
+              title={v.title}
+              className={`min-w-[22px] h-[22px] px-1 rounded-md text-[10px] font-semibold tabular-nums transition-colors ${
+                ok ? 'bg-success text-white' : 'bg-surface-2 text-text-muted border border-border hover:border-primary/50'
+              }`}
+            >
+              {i + 1}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// ─── One video: approvals and feedback ──────────────────────────────────────
+
+function VideoDialog({ video, number, onClose }: { video: StreamlineVideo; number: number; onClose: () => void }) {
+  const { t, dateLocale } = useT()
+  const { setApproval, addFeedback, renameVideo, removeVideo } = useStreamlineStore()
+  const allFeedback = useStreamlineStore((s) => s.feedback)
+  const feedback = allFeedback.filter((f) => f.videoId === video.id)
+  const employees = useEmployeeStore((s) => s.employees)
+  const currentUser = useAuthStore((s) => s.currentUser)
+  const [title, setTitle] = useState(video.title)
+  const [body, setBody] = useState('')
+  const [confirmRemove, setConfirmRemove] = useState(false)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const nameOf = (id: string | null) =>
+    !id ? '—' : id === currentUser?.id ? currentUser.name : (employees.find((e) => e.id === id)?.name ?? '—')
+
+  const approval = (kind: 'internal' | 'external') => {
+    const at = kind === 'internal' ? video.internalApprovedAt : video.externalApprovedAt
+    const label = kind === 'internal' ? t('sl_approveInternal') : t('sl_approveClient')
+    const doneLabel = kind === 'internal' ? t('sl_internalApproved') : t('sl_clientApproved')
+    return (
+      <button
+        onClick={() => setApproval(video.id, kind, !at)}
+        className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+          at
+            ? 'bg-success text-white border-success'
+            : 'border-border text-text-muted hover:border-primary/50 hover:text-text-main'
+        }`}
+      >
+        <Check size={13} />
+        {at ? `${doneLabel} · ${format(parseISO(at), 'd MMM', dateLocale)}` : label}
+      </button>
+    )
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div
+        className="bg-surface rounded-xl border border-border w-full max-w-lg p-5 max-h-[85vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 mb-4">
+          <span className="text-text-subtle text-sm tabular-nums">{t('sl_video').replace('{n}', String(number))}</span>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onBlur={() => title.trim() && title !== video.title && renameVideo(video.id, title)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            className="flex-1 min-w-0 px-2 py-1 rounded-md bg-transparent text-text-main font-semibold text-base border border-transparent hover:border-border focus:border-border focus:outline-none"
+          />
+          <button onClick={onClose} className="text-text-subtle hover:text-text-main p-1 rounded" title={t('ui_close')}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="flex gap-2 mb-4">
+          {approval('internal')}
+          {approval('external')}
+        </div>
+
+        <h4 className="text-text-main text-sm font-medium mb-2">{t('sl_feedback')}</h4>
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-2 mb-3">
+          {feedback.length === 0 ? (
+            <p className="text-xs text-text-subtle">{t('sl_noFeedback')}</p>
+          ) : (
+            feedback.map((f) => (
+              <div key={f.id} className="px-3 py-2 rounded-lg bg-surface-2">
+                <p className="text-[11px] text-text-subtle mb-0.5">
+                  {nameOf(f.authorId)} · {format(parseISO(f.createdAt), 'd MMM HH:mm', dateLocale)}
+                </p>
+                <p className="text-sm text-text-main whitespace-pre-wrap">{f.body}</p>
+              </div>
+            ))
+          )}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            addFeedback(video.id, body).then(() => setBody(''))
+          }}
+          className="flex items-end gap-2"
+        >
+          <textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                if (body.trim()) addFeedback(video.id, body).then(() => setBody(''))
+              }
+            }}
+            rows={2}
+            placeholder={t('sl_feedbackPlaceholder')}
+            className="flex-1 px-3 py-2 rounded-lg border border-border bg-bg text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
+          />
+          <button
+            type="submit"
+            disabled={!body.trim()}
+            className="px-3 py-2 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark disabled:opacity-40"
+          >
+            {t('sl_send')}
+          </button>
+        </form>
+
+        <div className="mt-4 pt-3 border-t border-border flex items-center justify-end gap-2">
+          {confirmRemove ? (
+            <>
+              <span className="text-xs text-text-muted mr-auto">{t('sl_removeConfirm')}</span>
+              <button onClick={() => setConfirmRemove(false)} className="px-2.5 py-1.5 rounded-lg border border-border text-xs text-text-muted">
+                {t('ui_cancel')}
+              </button>
+              <button
+                onClick={() => {
+                  removeVideo(video.id)
+                  onClose()
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-danger text-white text-xs font-medium"
+              >
+                {t('sl_removeVideo')}
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={() => setConfirmRemove(true)}
+              className="flex items-center gap-1 text-xs text-text-subtle hover:text-danger"
+            >
+              <Trash2 size={12} />
+              {t('sl_removeVideo')}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+

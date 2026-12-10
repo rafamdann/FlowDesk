@@ -5,7 +5,7 @@ import {
   ListTodo, Users, Info, FolderOpen,
   CheckSquare, Wrench, BookOpen, Building2, MessageCircle, MessageSquare, StickyNote, Sparkles,
   LogOut, Menu, X, ChevronLeft, ChevronDown, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings,
-  LayoutGrid, Pencil,
+  LayoutGrid, Pencil, Workflow,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useProjectStore } from '../../store/projectStore'
@@ -61,6 +61,10 @@ export function Sidebar() {
             { key: 'notes' as const, to: `${projectBase}/notes`, label: t('nav_notes'), icon: <StickyNote size={18} /> },
           ]
         : [{ key: 'projects' as const, to: '/admin/projects', label: t('nav_projects'), icon: <Building2 size={18} /> }]
+      : []),
+    // Admins only, inside a project or not: it spans every client.
+    ...(isAdmin
+      ? [{ key: 'streamline' as const, to: '/admin/streamline', label: t('nav_streamline'), icon: <Workflow size={18} /> }]
       : [
           { key: 'tasks' as const, to: '/employee/tasks', label: t('nav_myTasks'), icon: <CheckSquare size={18} /> },
           { key: 'workLog' as const, to: '/employee/work-log', label: t('nav_workLog'), icon: <NotebookPen size={18} /> },
