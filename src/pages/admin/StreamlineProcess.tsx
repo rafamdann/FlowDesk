@@ -409,9 +409,11 @@ function BatchFlow({
           </span>
         )}
       </div>
+      {/* Padded so the current step's glow is not clipped by the scrolling
+          row, with the margin taking the padding back. */}
       {/* Five steps across, the videos' step wider for its list. On a narrow window the row scrolls sideways
           rather than squeezing the steps to nothing. */}
-      <ol className="grid grid-cols-[repeat(4,minmax(150px,1fr))_minmax(300px,2fr)] gap-x-3 overflow-x-auto pb-1">
+      <ol className="grid grid-cols-[repeat(4,minmax(150px,1fr))_minmax(300px,2fr)] gap-x-3 overflow-x-auto p-1.5 -m-1.5">
         {steps.map((step, i) => (
           <Step key={i} n={i + 1} state={stateOf(i)} title={step.title} last={i === steps.length - 1}>
             {step.body}
