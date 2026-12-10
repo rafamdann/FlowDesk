@@ -11,6 +11,11 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.79.0",
+    "@fontsource/caprasimo": "^5.3.1",
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/hanken-grotesk": "^5.3.1",
+    "@fontsource/playfair-display": "^5.3.1",
+    "@react-pdf/renderer": "^4.9.2",
     "@supabase/supabase-js": "^2.110.8",
     "@tiptap/extension-highlight": "^2.27.3",
     "@tiptap/extension-image": "^2.27.3",

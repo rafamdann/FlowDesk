@@ -5,11 +5,83 @@ import { useAuthStore } from './authStore'
 // The streamline process: per client, two batches a month, each a flow of
 // steps. See supabase/migrations/20261210030000_streamline_process.sql.
 
+export type PlanTheme = 'okulya' | 'bessangana' | 'espaco-luanda' | 'sra-tasca'
+
 export interface StreamlineClient {
   id: string
   name: string
   position: number
+  /** Which client's PDF design the content plan uses. */
+  theme: PlanTheme | null
+  /** One rule per line; the AI refuses a video that breaks one. */
+  rules: string
+  /** One fact per line; the only facts about the client the AI may use. */
+  facts: string
+  defaultTime: string | null
+  defaultLocation: string | null
+  defaultVideographer: string | null
 }
+
+export interface NeedItem {
+  text: string
+  videos: number[]
+}
+export interface PlanNeeds {
+  pessoas: NeedItem[]
+  produtos: NeedItem[]
+  espaco: NeedItem[]
+}
+
+/** A batch's content plan. See 20261210040000_streamline_content_plans.sql. */
+export interface StreamlinePlan {
+  id: string
+  batchId: string
+  recordingTime: string | null
+  location: string | null
+  videographer: string | null
+  note: string
+  summary: string
+  needs: PlanNeeds | null
+  pdfPath: string | null
+  pdfBuiltAt: string | null
+  imported: boolean
+}
+
+export interface Finding {
+  rule?: string
+  kind?: string
+  reason?: string
+  message?: string
+}
+
+export interface StreamlinePlanVideo {
+  id: string
+  planId: string
+  position: number
+  link: string
+  screenshotPath: string | null
+  description: string
+  analysis: string
+  purpose: string | null
+  subject: string | null
+  status: 'draft' | 'refused' | 'approved'
+  verdict: { refusals?: Finding[]; warnings?: Finding[]; reviewedAt?: string } | null
+  approvedBy: string | null
+  approvedAt: string | null
+  account: string
+  metric: string
+  title: string
+  idea: string
+  why: string
+  needs: string
+  rewrittenAt: string | null
+}
+
+/** The fields a person types in; changing one means the video is reviewed again. */
+export const RAW_FIELDS = ['link', 'screenshotPath', 'description', 'analysis', 'purpose', 'subject'] as const
+
+/** Videos in every content plan. */
+export const PLAN_SIZE = 8
 
 export interface StreamlineBatch {
   id: string
@@ -49,7 +121,52 @@ export type BatchPatch = Partial<
 >
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const toClient = (r: any): StreamlineClient => ({ id: r.id, name: r.name, position: r.position })
+const toClient = (r: any): StreamlineClient => ({
+  id: r.id,
+  name: r.name,
+  position: r.position,
+  theme: r.theme ?? null,
+  rules: r.rules ?? '',
+  facts: r.facts ?? '',
+  defaultTime: r.default_time ?? null,
+  defaultLocation: r.default_location ?? null,
+  defaultVideographer: r.default_videographer ?? null,
+})
+const toPlan = (r: any): StreamlinePlan => ({
+  id: r.id,
+  batchId: r.batch_id,
+  recordingTime: r.recording_time,
+  location: r.location,
+  videographer: r.videographer,
+  note: r.note ?? '',
+  summary: r.summary ?? '',
+  needs: r.needs ?? null,
+  pdfPath: r.pdf_path,
+  pdfBuiltAt: r.pdf_built_at,
+  imported: !!r.imported,
+})
+const toPlanVideo = (r: any): StreamlinePlanVideo => ({
+  id: r.id,
+  planId: r.plan_id,
+  position: r.position,
+  link: r.link ?? '',
+  screenshotPath: r.screenshot_path,
+  description: r.description ?? '',
+  analysis: r.analysis ?? '',
+  purpose: r.purpose,
+  subject: r.subject,
+  status: r.status,
+  verdict: r.verdict,
+  approvedBy: r.approved_by,
+  approvedAt: r.approved_at,
+  account: r.account ?? '',
+  metric: r.metric ?? '',
+  title: r.title ?? '',
+  idea: r.idea ?? '',
+  why: r.why ?? '',
+  needs: r.needs ?? '',
+  rewrittenAt: r.rewritten_at,
+})
 const toBatch = (r: any): StreamlineBatch => ({
   id: r.id,
   clientId: r.client_id,
@@ -92,11 +209,98 @@ const batchColumns: Record<keyof BatchPatch, string> = {
 
 const me = () => useAuthStore.getState().currentUser?.id ?? null
 
+export type ClientPatch = Partial<
+  Pick<StreamlineClient, 'rules' | 'facts' | 'defaultTime' | 'defaultLocation' | 'defaultVideographer' | 'theme'>
+>
+const clientColumns: Record<keyof ClientPatch, string> = {
+  rules: 'rules',
+  facts: 'facts',
+  defaultTime: 'default_time',
+  defaultLocation: 'default_location',
+  defaultVideographer: 'default_videographer',
+  theme: 'theme',
+}
+
+export type PlanPatch = Partial<Pick<StreamlinePlan, 'recordingTime' | 'location' | 'videographer' | 'note' | 'summary' | 'needs'>>
+const planColumns: Record<keyof PlanPatch, string> = {
+  recordingTime: 'recording_time',
+  location: 'location',
+  videographer: 'videographer',
+  note: 'note',
+  summary: 'summary',
+  needs: 'needs',
+}
+
+export type PlanVideoPatch = Partial<
+  Pick<
+    StreamlinePlanVideo,
+    'link' | 'screenshotPath' | 'description' | 'analysis' | 'purpose' | 'subject' | 'account' | 'metric' | 'title' | 'idea' | 'why' | 'needs'
+  >
+>
+const planVideoColumns: Record<keyof PlanVideoPatch, string> = {
+  link: 'link',
+  screenshotPath: 'screenshot_path',
+  description: 'description',
+  analysis: 'analysis',
+  purpose: 'purpose',
+  subject: 'subject',
+  account: 'account',
+  metric: 'metric',
+  title: 'title',
+  idea: 'idea',
+  why: 'why',
+  needs: 'needs',
+}
+
+/** The real reason an edge function failed; supabase-js only says "non-2xx". */
+async function functionError(error: unknown): Promise<string> {
+  const ctx = (error as { context?: Response }).context
+  if (ctx && typeof ctx.json === 'function') {
+    try {
+      const body = await ctx.clone().json()
+      if (body?.error) return String(body.error)
+    } catch {
+      // Not JSON; fall through.
+    }
+    if (ctx.status === 404) return 'The content-plan function is not deployed yet.'
+  }
+  return (error as Error)?.message ?? 'The AI call failed.'
+}
+
+/** A picture, as a JPEG no taller than 1400px, so react-pdf can draw it. */
+async function toJpeg(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('That file is not a picture this browser can open.'))
+      el.src = url
+    })
+    const scale = Math.min(1, 1400 / img.naturalHeight)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(img.naturalWidth * scale)
+    canvas.height = Math.round(img.naturalHeight * scale)
+    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not convert the picture.'))), 'image/jpeg', 0.88),
+    )
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 interface StreamlineState {
   clients: StreamlineClient[]
   batches: StreamlineBatch[]
   videos: StreamlineVideo[]
   feedback: StreamlineFeedback[]
+  plans: StreamlinePlan[]
+  planVideos: StreamlinePlanVideo[]
+  /** Signed addresses of frames, by storage path. */
+  frameUrls: Record<string, string>
+  /** What the AI is doing per video or plan id: 'review' | 'approve' | 'rewrite' | 'summary'. */
+  busy: Record<string, string>
   loaded: boolean
   /** The last thing that failed to save or load, said on the page, not swallowed. */
   error: string | null
@@ -111,6 +315,18 @@ interface StreamlineState {
   removeVideo: (id: string) => Promise<void>
   setApproval: (videoId: string, kind: 'internal' | 'external', approved: boolean) => Promise<void>
   addFeedback: (videoId: string, body: string) => Promise<void>
+  updateClient: (id: string, patch: ClientPatch) => Promise<void>
+  /** The batch's plan with its 8 video rows, made on first open. */
+  openPlan: (clientId: string, month: string, half: 1 | 2) => Promise<string | null>
+  updatePlan: (planId: string, patch: PlanPatch) => Promise<void>
+  updatePlanVideo: (id: string, patch: PlanVideoPatch) => Promise<void>
+  uploadFrame: (videoId: string, file: File) => Promise<void>
+  frameUrl: (path: string) => Promise<string | null>
+  /** Runs the content-plan function; it saves the result itself. */
+  runAi: (action: 'review' | 'approve' | 'rewrite' | 'summary', id: string, lang?: string) => Promise<boolean>
+  /** Saves the built PDF to the batch and makes its videos the batch's list. */
+  savePdf: (planId: string, pdf: Blob, fileName: string) => Promise<boolean>
+  pdfUrl: (path: string, download?: string) => Promise<string | null>
 }
 
 export const useStreamlineStore = create<StreamlineState>()((set, get) => {
@@ -142,16 +358,22 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
     batches: [],
     videos: [],
     feedback: [],
+    plans: [],
+    planVideos: [],
+    frameUrls: {},
+    busy: {},
     loaded: false,
     error: null,
     clearError: () => set({ error: null }),
 
     load: async () => {
-      const [c, b, v, f] = await Promise.all([
+      const [c, b, v, f, p, pv] = await Promise.all([
         supabase.from('streamline_clients').select('*').order('position').order('created_at'),
         supabase.from('streamline_batches').select('*'),
         supabase.from('streamline_videos').select('*').order('position'),
         supabase.from('streamline_feedback').select('*').order('created_at'),
+        supabase.from('streamline_plans').select('*'),
+        supabase.from('streamline_plan_videos').select('*').order('position'),
       ])
       const err = c.error ?? b.error ?? v.error ?? f.error
       if (err) {
@@ -159,11 +381,17 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
         set({ loaded: true })
         return
       }
+      // The plans' tables come from a later migration: until it is run, the
+      // rest of the process still works, and the builder says what to run.
+      const planErr = p.error ?? pv.error
+      if (planErr) fail('could not load the content plans', planErr.message)
       set({
         clients: (c.data ?? []).map(toClient),
         batches: (b.data ?? []).map(toBatch),
         videos: (v.data ?? []).map(toVideo),
         feedback: (f.data ?? []).map(toFeedback),
+        plans: (p.data ?? []).map(toPlan),
+        planVideos: (pv.data ?? []).map(toPlanVideo),
         loaded: true,
       })
     },
@@ -274,6 +502,209 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
         .single()
       if (error || !data) return fail('could not add the feedback', error?.message ?? 'no row')
       set((s) => ({ feedback: [...s.feedback, toFeedback(data)] }))
+    },
+
+    updateClient: async (id, patch) => {
+      const prev = get().clients
+      set({ clients: prev.map((c) => (c.id === id ? { ...c, ...patch } : c)) })
+      const row: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(patch)) row[clientColumns[k as keyof ClientPatch]] = v
+      const { error } = await supabase.from('streamline_clients').update(row).eq('id', id)
+      if (error) {
+        set({ clients: prev })
+        fail('could not save the client', error.message)
+      }
+    },
+
+    openPlan: async (clientId, month, half) => {
+      const batchId = await ensureBatch(clientId, month, half)
+      if (!batchId) return null
+      let plan = get().plans.find((p) => p.batchId === batchId)
+      if (!plan) {
+        const client = get().clients.find((c) => c.id === clientId)
+        const { error: insErr } = await supabase.from('streamline_plans').upsert(
+          {
+            batch_id: batchId,
+            recording_time: client?.defaultTime ?? null,
+            location: client?.defaultLocation ?? null,
+            videographer: client?.defaultVideographer ?? null,
+          },
+          { onConflict: 'batch_id', ignoreDuplicates: true },
+        )
+        const { data, error } = await supabase.from('streamline_plans').select('*').eq('batch_id', batchId).single()
+        if (insErr || error || !data) {
+          fail('could not start the plan', insErr?.message ?? error?.message ?? 'no row')
+          return null
+        }
+        plan = toPlan(data)
+        const made = plan
+        set((s) => ({ plans: [...s.plans.filter((p) => p.id !== made.id), made] }))
+      }
+      const have = new Set(get().planVideos.filter((v) => v.planId === plan.id).map((v) => v.position))
+      const missing = Array.from({ length: PLAN_SIZE }, (_, i) => i + 1).filter((n) => !have.has(n))
+      if (missing.length && !plan.imported) {
+        await supabase
+          .from('streamline_plan_videos')
+          .upsert(missing.map((position) => ({ plan_id: plan.id, position })), {
+            onConflict: 'plan_id,position',
+            ignoreDuplicates: true,
+          })
+        const { data, error } = await supabase.from('streamline_plan_videos').select('*').eq('plan_id', plan.id)
+        if (error) fail('could not start the plan', error.message)
+        else {
+          const rows = (data ?? []).map(toPlanVideo)
+          set((s) => ({ planVideos: [...s.planVideos.filter((v) => v.planId !== plan.id), ...rows] }))
+        }
+      }
+      return plan.id
+    },
+
+    updatePlan: async (planId, patch) => {
+      const prev = get().plans
+      set({ plans: prev.map((p) => (p.id === planId ? { ...p, ...patch } : p)) })
+      const row: Record<string, unknown> = { updated_at: new Date().toISOString() }
+      for (const [k, v] of Object.entries(patch)) row[planColumns[k as keyof PlanPatch]] = v
+      const { error } = await supabase.from('streamline_plans').update(row).eq('id', planId)
+      if (error) {
+        set({ plans: prev })
+        fail('could not save the plan', error.message)
+      }
+    },
+
+    updatePlanVideo: async (id, patch) => {
+      const prev = get().planVideos
+      const current = prev.find((v) => v.id === id)
+      if (!current) return
+      // A change to what was reviewed means it is reviewed again.
+      const rawChanged = RAW_FIELDS.some((k) => k in patch && patch[k] !== current[k])
+      const reset = rawChanged && current.status !== 'draft'
+      const next: StreamlinePlanVideo = {
+        ...current,
+        ...patch,
+        ...(reset ? { status: 'draft' as const, approvedAt: null, approvedBy: null } : {}),
+      }
+      set({ planVideos: prev.map((v) => (v.id === id ? next : v)) })
+      const row: Record<string, unknown> = { updated_at: new Date().toISOString() }
+      for (const [k, v] of Object.entries(patch)) row[planVideoColumns[k as keyof PlanVideoPatch]] = v
+      if (reset) Object.assign(row, { status: 'draft', approved_at: null, approved_by: null })
+      const { error } = await supabase.from('streamline_plan_videos').update(row).eq('id', id)
+      if (error) {
+        set({ planVideos: prev })
+        fail('could not save the video', error.message)
+      }
+    },
+
+    uploadFrame: async (videoId, file) => {
+      const video = get().planVideos.find((v) => v.id === videoId)
+      if (!video) return
+      let jpeg: Blob
+      try {
+        jpeg = await toJpeg(file)
+      } catch (e) {
+        return fail('could not read the picture', (e as Error).message)
+      }
+      const path = `frames/${video.planId}/${video.position}-${Date.now()}.jpg`
+      const { error } = await supabase.storage.from('streamline').upload(path, jpeg, { contentType: 'image/jpeg' })
+      if (error) return fail('could not upload the picture', error.message)
+      const old = video.screenshotPath
+      await get().updatePlanVideo(videoId, { screenshotPath: path })
+      if (old) await supabase.storage.from('streamline').remove([old])
+    },
+
+    frameUrl: async (path) => {
+      const cached = get().frameUrls[path]
+      if (cached) return cached
+      const { data, error } = await supabase.storage.from('streamline').createSignedUrl(path, 60 * 60)
+      if (error || !data) return null
+      set((s) => ({ frameUrls: { ...s.frameUrls, [path]: data.signedUrl } }))
+      return data.signedUrl
+    },
+
+    runAi: async (action, id, lang) => {
+      set((s) => ({ busy: { ...s.busy, [id]: action } }))
+      try {
+        const body = action === 'summary' ? { action, planId: id } : { action, videoId: id, lang }
+        const { data, error } = await supabase.functions.invoke('content-plan', { body })
+        if (error) {
+          fail('the AI could not finish', await functionError(error))
+          return false
+        }
+        if (data?.video) {
+          const v = toPlanVideo(data.video)
+          set((s) => ({ planVideos: s.planVideos.map((x) => (x.id === v.id ? v : x)) }))
+        }
+        if (data?.plan) {
+          const p = toPlan(data.plan)
+          set((s) => ({ plans: s.plans.map((x) => (x.id === p.id ? p : x)) }))
+        }
+        return true
+      } finally {
+        set((s) => {
+          const busy = { ...s.busy }
+          delete busy[id]
+          return { busy }
+        })
+      }
+    },
+
+    savePdf: async (planId, pdf, fileName) => {
+      const plan = get().plans.find((p) => p.id === planId)
+      if (!plan) return false
+      const path = `plans/${plan.batchId}/${fileName}`
+      const { error } = await supabase.storage
+        .from('streamline')
+        .upload(path, pdf, { contentType: 'application/pdf', upsert: true })
+      if (error) {
+        fail('could not save the PDF', error.message)
+        return false
+      }
+      const builtAt = new Date().toISOString()
+      const { error: upErr } = await supabase
+        .from('streamline_plans')
+        .update({ pdf_path: path, pdf_built_at: builtAt, updated_at: builtAt })
+        .eq('id', planId)
+      if (upErr) {
+        fail('could not save the PDF', upErr.message)
+        return false
+      }
+      set((s) => ({ plans: s.plans.map((p) => (p.id === planId ? { ...p, pdfPath: path, pdfBuiltAt: builtAt } : p)) }))
+
+      // The plan's videos become the batch's numbered list: renamed in place
+      // where the list already has them, so approvals and feedback stay put.
+      const planVids = get()
+        .planVideos.filter((v) => v.planId === planId)
+        .sort((a, b) => a.position - b.position)
+      const listed = get()
+        .videos.filter((v) => v.batchId === plan.batchId)
+        .sort((a, b) => a.position - b.position)
+      for (let i = 0; i < planVids.length; i++) {
+        const title = planVids[i].title.trim()
+        if (!title) continue
+        const existing = listed[i]
+        if (existing) {
+          if (existing.title !== title) await get().renameVideo(existing.id, title)
+        } else {
+          const { data, error: insErr } = await supabase
+            .from('streamline_videos')
+            .insert({ batch_id: plan.batchId, title, position: i + 1 })
+            .select('*')
+            .single()
+          if (insErr || !data) fail('could not add the video', insErr?.message ?? 'no row')
+          else set((s) => ({ videos: [...s.videos, toVideo(data)] }))
+        }
+      }
+      return true
+    },
+
+    pdfUrl: async (path, download) => {
+      const { data, error } = await supabase.storage
+        .from('streamline')
+        .createSignedUrl(path, 60 * 10, download ? { download } : undefined)
+      if (error || !data) {
+        fail('could not open the PDF', error?.message ?? 'no link')
+        return null
+      }
+      return data.signedUrl
     },
   }
 })

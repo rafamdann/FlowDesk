@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import {
-  Check, ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, X, MessageSquare, Trash2, Workflow,
+  Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Plus, X, MessageSquare, Trash2, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
@@ -246,7 +247,13 @@ function BatchFlow({
   )
   const allVideos = useStreamlineStore((s) => s.videos)
   const videos = batch ? allVideos.filter((v) => v.batchId === batch.id).sort((a, b) => a.position - b.position) : []
-  const { updateBatch, addVideo, setApproval } = useStreamlineStore()
+  const { updateBatch, addVideo, setApproval, pdfUrl } = useStreamlineStore()
+  const plan = useStreamlineStore((s) => (batch ? s.plans.find((p) => p.batchId === batch.id) : undefined))
+  const allPlanVideos = useStreamlineStore((s) => s.planVideos)
+  const planVideos = plan ? allPlanVideos.filter((v) => v.planId === plan.id) : []
+  const planApproved = planVideos.filter((v) => v.status === 'approved').length
+  const navigate = useNavigate()
+  const openBuilder = () => navigate(`/admin/streamline/plan/${client.id}/${month}/${half}`)
   const me = useAuthStore((s) => s.currentUser?.id ?? null)
   const save = (patch: Parameters<typeof updateBatch>[3]) => updateBatch(client.id, month, half, patch)
 
@@ -259,10 +266,11 @@ function BatchFlow({
   const done = [
     !!batch?.recordingDate,
     !!batch?.recordingApprovedAt,
-    !!batch?.contentPlanUrl,
+    // Built in the builder, or from before it (a loaded PDF, or an old link).
+    !!plan?.pdfPath || !!plan?.imported || !!batch?.contentPlanUrl,
     !!batch?.editPlanUrl,
     // The last step is done when every video is approved, inside and by the client.
-    !!batch?.driveUrl && videos.length > 0 && internalCount === videos.length && externalCount === videos.length,
+    videos.length > 0 && internalCount === videos.length && externalCount === videos.length,
   ]
   // The first step not done is the one being worked on.
   const currentIdx = done.findIndex((d) => !d)
@@ -309,21 +317,49 @@ function BatchFlow({
     },
     {
       title: t('sl_step_contentPlan'),
-      body: <LinkField value={batch?.contentPlanUrl ?? null} onSave={(url) => save({ contentPlanUrl: url })} />,
+      body: (
+        <div className="space-y-1.5">
+          {plan?.pdfPath ? (
+            <button
+              onClick={async () => {
+                const url = await pdfUrl(plan.pdfPath!)
+                if (url) window.open(url, '_blank', 'noopener')
+              }}
+              className="flex items-center gap-1 px-2 py-1 rounded-md bg-success-bg text-xs text-success font-medium hover:underline"
+            >
+              <Download size={11} />
+              {t('cp_pdfReady')}
+            </button>
+          ) : plan && planVideos.length > 0 ? (
+            <p className="text-xs text-text-muted">
+              {t('cp_approvedCount').replace('{n}', String(planApproved)).replace('{total}', String(planVideos.length))}
+            </p>
+          ) : null}
+          <button
+            onClick={openBuilder}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors"
+          >
+            <FileText size={12} />
+            {t('cp_openBuilder')}
+          </button>
+          {/* Plans linked before the builder existed stay reachable. */}
+          {batch?.contentPlanUrl && (
+            <div>
+              <p className="text-[10px] text-text-subtle mb-0.5">{t('cp_oldLink')}</p>
+              <LinkField value={batch.contentPlanUrl} onSave={(url) => save({ contentPlanUrl: url })} />
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       title: t('sl_step_editPlan'),
       body: <LinkField value={batch?.editPlanUrl ?? null} onSave={(url) => save({ editPlanUrl: url })} />,
     },
     {
-      title: t('sl_step_drive'),
+      title: t('sl_step_videos'),
       body: (
         <div className="space-y-2">
-          <LinkField
-            value={batch?.driveUrl ?? null}
-            placeholder={t('sl_driveLink')}
-            onSave={(url) => save({ driveUrl: url })}
-          />
           {videos.length > 0 && (
             <div>
               {/* Which box is which, once above the list. */}
