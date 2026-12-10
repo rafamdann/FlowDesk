@@ -15,7 +15,7 @@ import {
 import type { TranslationKey } from '../../i18n/translations'
 
 const inputCls =
-  'w-full px-2.5 py-2 rounded-lg border border-border bg-surface text-xs text-text-main placeholder:text-text-subtle focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20'
+  'w-full h-9 px-2.5 rounded-lg border border-border bg-surface text-xs text-text-main placeholder:text-text-subtle focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20'
 
 /** yyyy-MM-01 for the month a date is in. */
 const monthKey = (d: Date) => format(startOfMonth(d), 'yyyy-MM-01')
@@ -186,12 +186,13 @@ function BatchFlow({
   const currentIdx = done.findIndex((d) => !d)
   const stateOf = (i: number): StepState => (done[i] ? 'done' : i === currentIdx ? 'current' : 'upcoming')
   const complete = currentIdx === -1
-  const doneCount = done.filter(Boolean).length
 
+  // Every control in a step is the same height, so the steps line up across the card.
   const primaryBtn =
-    'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
+    'w-full h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
   const secondaryBtn =
-    'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-surface text-xs font-medium text-text-main hover:bg-surface-2 transition-colors'
+    'w-full h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg border border-border bg-surface text-xs font-medium text-text-main hover:bg-surface-2 transition-colors'
+  const quietBox = 'w-full h-9 flex items-center justify-center px-3 rounded-lg bg-surface-2 text-xs text-text-muted'
 
   // Half a batch's videos in each column, read down then across.
   const rows = Math.ceil(videos.length / 2)
@@ -202,15 +203,11 @@ function BatchFlow({
       body: (
         <div className="space-y-2">
           {batch?.recordingDate && batch.recordingApprovedAt ? (
-            // Approved: one line, with the pencil to change it to a new date.
-            // Two lines, so the full date always shows, however narrow the column.
-            <div className="flex flex-col items-center gap-0.5 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
-              <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-700">
-                <Check size={12} strokeWidth={2.5} />
-                {t('sl_markApproved')}
-              </span>
-              <span className="flex flex-wrap items-center justify-center gap-x-1 text-xs font-semibold text-emerald-900 capitalize">
-                {format(parseISO(batch.recordingDate), 'EEE, d MMM yyyy', dateLocale)}
+            // Approved: one box, the same size as every other, with the pencil
+            // to move it to a new date.
+            <div className="w-full h-9 flex items-center justify-center gap-1.5 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-800 whitespace-nowrap">
+              <Check size={13} strokeWidth={2.5} className="flex-shrink-0" />
+              <span>{t('sl_approvedDate').replace('{date}', format(parseISO(batch.recordingDate), 'd MMM yyyy', dateLocale))}</span>
               <DateField
                 asPencil
                 value={batch.recordingDate}
@@ -229,7 +226,6 @@ function BatchFlow({
                   })
                 }}
               />
-              </span>
             </div>
           ) : (
             <>
@@ -238,11 +234,11 @@ function BatchFlow({
                 month={month}
                 onChange={(d) => save({ recordingDate: d, recordingApprovedAt: null, recordingApprovedBy: null })}
               />
-              {/* The tick, under the date: clicked, it becomes "Approved {date}". */}
+              {/* Under the date: clicked, the two become "Approved {date}". */}
               <button
                 disabled={!batch?.recordingDate}
                 onClick={() => save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })}
-                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-600/50 bg-surface text-xs font-medium text-emerald-700 hover:bg-emerald-600 hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-surface disabled:hover:text-emerald-700"
+                className="w-full h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg border border-emerald-600/40 bg-surface text-xs font-medium text-emerald-700 hover:bg-emerald-600 hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-surface disabled:hover:text-emerald-700"
                 title={batch?.recordingDate ? undefined : t('sl_setDateFirst')}
               >
                 <Check size={13} strokeWidth={2.5} />
@@ -250,15 +246,15 @@ function BatchFlow({
               </button>
             </>
           )}
-          {/* Dates it had before, greyed out, under the current one so every column's first box lines up. */}
+          {/* Dates it had before, greyed out, under the current one. */}
           {(batch?.recordingHistory ?? []).map((h, i) => (
             <p
               key={i}
-              className="flex items-center justify-center gap-1.5 text-xs text-text-subtle"
+              className="flex items-center justify-center gap-1.5 text-[11px] text-text-subtle"
               title={t('sl_replacedOn').replace('{date}', format(parseISO(h.replacedAt), 'd MMM', dateLocale))}
             >
               <span className="line-through decoration-text-subtle/60">{format(parseISO(h.date), 'd MMM yyyy', dateLocale)}</span>
-              {h.approvedAt && <span className="text-[10px]">· {t('sl_wasApproved')}</span>}
+              {h.approvedAt && <span>· {t('sl_wasApproved')}</span>}
             </p>
           ))}
         </div>
@@ -269,21 +265,22 @@ function BatchFlow({
       body: (
         <div className="space-y-2">
           {plan?.pdfPath ? (
+            // Built: "PDF ready", and the whole of it downloads.
             <button
               onClick={async () => {
                 const file = plan.pdfPath!.split('/').pop() ?? 'plano.pdf'
                 const url = await pdfUrl(plan.pdfPath!, file)
                 if (url) window.location.assign(url)
               }}
-              className="w-full flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
+              className="w-full h-9 flex items-center gap-1.5 px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
               title={t('cp_download')}
             >
-              <Check size={13} className="flex-shrink-0" />
+              <Check size={13} strokeWidth={2.5} className="flex-shrink-0" />
               <span className="flex-1 text-left">{t('cp_pdfReady')}</span>
               <Download size={14} className="flex-shrink-0" />
             </button>
           ) : (
-            <p className="px-2.5 py-2 rounded-lg bg-surface-2 text-xs text-text-muted text-center">
+            <p className={quietBox}>
               {plan && planVideos.length > 0
                 ? t('cp_approvedCount').replace('{n}', String(planApproved)).replace('{total}', String(planVideos.length))
                 : t('cp_noPlan')}
@@ -311,7 +308,7 @@ function BatchFlow({
     {
       title: t('sl_step_videos'),
       body: (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {/* One folder from the videographer fills every video's link. */}
           <div>
             <LinkField
@@ -339,9 +336,10 @@ function BatchFlow({
             <p className="text-xs text-text-subtle">{t('sl_videosFromPlan')}</p>
           ) : (
             <div>
-              {/* Each video's state is its row's colour; clicking it opens everything else. */}
+              {/* Each video: its number in a circle coloured by where it stands,
+                  its title, and its open notes. Clicking opens everything else. */}
               <ol
-                className="grid grid-flow-col grid-cols-2 gap-x-2 gap-y-1"
+                className="grid grid-flow-col grid-cols-1 sm:grid-cols-2 gap-2"
                 style={{ gridTemplateRows: `repeat(${rows}, auto)` }}
               >
                 {videos.map((v, i) => {
@@ -350,10 +348,14 @@ function BatchFlow({
                     <li key={v.id} className="min-w-0">
                       <button
                         onClick={() => setOpenVideo(v.id)}
-                        className={`w-full flex items-center gap-2 pl-2 pr-2 py-1.5 rounded-md border-l-[3px] text-xs text-left transition-colors ${VIDEO_STATE_ROW[state]}`}
+                        className={`w-full h-9 flex items-center gap-2.5 pl-1.5 pr-2.5 rounded-lg border text-xs text-left transition-colors ${VIDEO_STATE_ROW[state]}`}
                         title={`${v.title} · ${t(VIDEO_STATE_LABEL[state])}`}
                       >
-                        <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-semibold tabular-nums ${VIDEO_STATE_BADGE[state]}`}
+                        >
+                          {i + 1}
+                        </span>
                         <span className={`flex-1 min-w-0 truncate ${VIDEO_STATE_TEXT[state]}`}>{v.title}</span>
                         <NotesMark videoId={v.id} />
                       </button>
@@ -372,40 +374,30 @@ function BatchFlow({
   const video = openVideo ? videos.find((v) => v.id === openVideo) : undefined
 
   return (
-    <div className={`bg-surface rounded-xl border p-4 ${complete ? 'border-success/40' : 'border-border'}`}>
-      <div className="flex items-center gap-3 mb-3">
-        <h3 className="text-sm font-semibold text-text-main">
-          <span className="capitalize">{monthLabel}</span>
-          <span className="font-normal text-text-muted"> · {half === 1 ? t('sl_half1') : t('sl_half2')}</span>
-        </h3>
-        <div className="ml-auto flex items-center gap-2.5">
+    <div className={`bg-surface rounded-xl border p-5 ${complete ? 'border-emerald-200' : 'border-border'}`}>
+      <div className="flex items-center gap-2.5 mb-5">
+        <h3 className="text-[15px] font-semibold text-text-main capitalize">{monthLabel}</h3>
+        <span className="px-2 py-0.5 rounded-full bg-surface-2 text-[11px] font-medium text-text-muted">
+          {half === 1 ? t('sl_half1') : t('sl_half2')}
+        </span>
+        <span className="ml-auto">
           {complete ? (
-            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-bg text-[11px] font-medium text-success">
-              <Check size={11} />
+            <span className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-[11px] font-medium text-emerald-700">
+              <Check size={12} strokeWidth={2.5} />
               {t('sl_complete')}
             </span>
           ) : (
             <span className="text-[11px] text-text-muted">
-              {t('sl_stepsDone').replace('{n}', String(doneCount)).replace('{total}', String(steps.length))}
+              {t('sl_nextStep')} <span className="font-medium text-text-main">{steps[currentIdx].title}</span>
             </span>
           )}
-          {/* One segment per step. */}
-          <span className="flex gap-1" aria-hidden>
-            {steps.map((_, i) => (
-              <span
-                key={i}
-                className={`w-6 h-1.5 rounded-full ${
-                  stateOf(i) === 'done' ? 'bg-success' : stateOf(i) === 'current' ? 'bg-primary/60' : 'bg-border'
-                }`}
-              />
-            ))}
-          </span>
-        </div>
+        </span>
       </div>
-      {/* Four columns: the date narrow, the two plans the same width, the
-          videos widest. They shrink to fit the page (never a sideways
-          scrollbar) and fall into two rows on a narrow window. */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2.2fr)] gap-3 xl:gap-0">
+      {/* Four steps: the date narrow (but always wide enough for its
+          approved date), the two plans the same width, the videos widest.
+          They fit the page, never scroll sideways, and fall into two rows on a
+          narrow window. */}
+      <div className="grid gap-x-6 gap-y-6 grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(230px,0.9fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2.2fr)]">
         {steps.map((step, i) => (
           <StepPanel key={i} n={i + 1} state={stateOf(i)} title={step.title}>
             {step.body}
@@ -430,18 +422,24 @@ type VideoState = 'none' | 'internal' | 'client' | 'rejected'
 const videoState = (v: StreamlineVideo): VideoState =>
   v.rejectedAt ? 'rejected' : v.externalApprovedAt ? 'client' : v.internalApprovedAt ? 'internal' : 'none'
 
-// Clear red, clear green and amber, so the three can never be mistaken.
+// Green, amber and red that can never be mistaken for one another. The amber
+// is written out: the app's theme replaces Tailwind's amber scale with one colour.
 const VIDEO_STATE_ROW: Record<VideoState, string> = {
-  none: 'border-l-border hover:bg-surface-2',
-  // Explicit shades: the app's theme replaces Tailwind's amber scale with one colour.
-  internal: 'border-l-[#F59E0B] bg-[#FEF3C7]/70 hover:bg-[#FEF3C7]',
-  client: 'border-l-emerald-600 bg-emerald-50 hover:bg-emerald-100',
-  rejected: 'border-l-red-500 bg-red-50 hover:bg-red-100',
+  none: 'border-border bg-surface hover:bg-surface-2',
+  internal: 'border-[#FCD34D] bg-[#FFFBEB] hover:bg-[#FEF3C7]',
+  client: 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100',
+  rejected: 'border-red-200 bg-red-50 hover:bg-red-100',
+}
+const VIDEO_STATE_BADGE: Record<VideoState, string> = {
+  none: 'bg-surface-2 text-text-muted',
+  internal: 'bg-[#F59E0B] text-white',
+  client: 'bg-emerald-600 text-white',
+  rejected: 'bg-red-500 text-white',
 }
 const VIDEO_STATE_TEXT: Record<VideoState, string> = {
   none: 'text-text-main',
   internal: 'text-text-main',
-  client: 'text-emerald-800 font-medium',
+  client: 'text-emerald-900',
   rejected: 'text-red-700',
 }
 const VIDEO_STATE_LABEL: Record<VideoState, TranslationKey> = {
@@ -451,41 +449,45 @@ const VIDEO_STATE_LABEL: Record<VideoState, TranslationKey> = {
   rejected: 'sl_rejected',
 }
 
-/** A video's editing notes, when it has any: a small mark with the count. */
+/** A video's open editing notes, when it has any: a small mark with the count. */
 function NotesMark({ videoId }: { videoId: string }) {
   const { t } = useT()
   // Open notes only: once every note is resolved, the mark goes.
   const count = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === videoId && !f.resolvedAt).length)
   if (!count) return null
   return (
-    <span className="flex items-center gap-0.5 text-[10px] text-text-muted flex-shrink-0" title={t('sl_feedback')}>
-      <MessageSquare size={11} />
+    <span className="flex items-center gap-0.5 text-[11px] text-text-muted flex-shrink-0" title={t('sl_feedback')}>
+      <MessageSquare size={12} />
       {count}
     </span>
   )
 }
 
-/** One step of a batch: its number (a tick once done), its title, and what it needs. */
+/**
+ * One step of a batch. A bar along its top (green done, colour current, grey
+ * to come) makes the four read as one progress track; under it the step's
+ * number or tick, its title, then what it needs.
+ */
 function StepPanel({
   n, state, title, children,
 }: { n: number; state: StepState; title: string; children: React.ReactNode }) {
   return (
-    <div
-      className={`min-w-0 flex flex-col rounded-lg p-3 xl:rounded-none xl:px-4 xl:border-l xl:border-border xl:first:border-l-0 ${
-        state === 'current' ? 'bg-primary-light/40 xl:rounded-lg xl:border-l-transparent' : 'bg-bg/50 xl:bg-transparent'
-      }`}
-    >
-      <div className="flex items-center gap-2 mb-2.5">
+    <div className="min-w-0 flex flex-col">
+      <div
+        className={`h-1 rounded-full mb-3 ${state === 'done' ? 'bg-emerald-500' : state === 'current' ? 'bg-primary' : 'bg-border'}`}
+        aria-hidden
+      />
+      <div className="flex items-center gap-2 mb-3">
         <span
           className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 text-[10px] font-semibold ${
             state === 'done'
-              ? 'bg-success text-white'
+              ? 'bg-emerald-500 text-white'
               : state === 'current'
                 ? 'bg-primary text-white'
                 : 'bg-surface text-text-subtle border border-border'
           }`}
         >
-          {state === 'done' ? <Check size={11} /> : n}
+          {state === 'done' ? <Check size={11} strokeWidth={3} /> : n}
         </span>
         <span
           className={`text-xs font-semibold truncate ${
@@ -580,7 +582,7 @@ function DateField({
           ref={button}
           type="button"
           onClick={toggle}
-          className="p-1 -my-1 rounded text-emerald-700/70 hover:text-emerald-900 hover:bg-emerald-100 flex-shrink-0"
+          className="p-1 rounded text-emerald-700/70 hover:text-emerald-900 hover:bg-emerald-100 flex-shrink-0"
           title={t('sl_changeDate')}
         >
           <Pencil size={11} />
@@ -590,12 +592,12 @@ function DateField({
         ref={button}
         type="button"
         onClick={toggle}
-        className={`w-full h-full flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs transition-colors ${
+        className={`w-full h-9 flex items-center gap-2 px-2.5 rounded-lg border text-xs transition-colors ${
           approved ? 'justify-center bg-success-bg border-success/40 text-success' : 'bg-surface text-left'
         } ${open ? 'border-primary ring-2 ring-primary/20' : approved ? '' : 'border-border hover:border-primary/40'}`}
       >
         {!approved && <CalendarDays size={14} className={selected ? 'text-primary' : 'text-text-subtle'} />}
-        <span className={`min-w-0 break-words ${selected ? `font-medium capitalize ${approved ? 'text-success' : 'text-text-main'}` : 'text-text-subtle'}`}>
+        <span className={`min-w-0 truncate ${selected ? `font-medium capitalize ${approved ? 'text-success' : 'text-text-main'}` : 'text-text-subtle'}`}>
           {selected ? format(selected, 'EEE, d MMM yyyy', dateLocale) : t('sl_chooseDate')}
         </span>
       </button>
@@ -754,12 +756,13 @@ function LinkField({
       // Shown as typed.
     }
     return (
-      <div className="w-full flex items-center gap-1 min-w-0">
+      // The pencil sits inside the box, so the box is as wide as every other.
+      <div className="relative w-full min-w-0">
         <a
           href={value}
           target="_blank"
           rel="noreferrer"
-          className="flex-1 flex items-center gap-2 min-w-0 px-2.5 py-2 rounded-lg border border-border bg-surface text-xs text-primary font-medium hover:border-primary/40"
+          className="w-full h-9 flex items-center gap-2 min-w-0 pl-2.5 pr-10 rounded-lg border border-border bg-surface text-xs text-primary font-medium hover:border-primary/40"
           title={value}
         >
           <ExternalLink size={13} className="flex-shrink-0" />
@@ -770,7 +773,7 @@ function LinkField({
             setDraft(value)
             setEditing(true)
           }}
-          className="p-2 rounded-lg text-text-subtle hover:text-text-main hover:bg-surface-2 flex-shrink-0"
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-md text-text-subtle hover:text-text-main hover:bg-surface-2"
           title={t('ui_edit')}
         >
           <Pencil size={12} />
@@ -843,7 +846,10 @@ function VideoDialog({
         onClick={() => setApproval(video.id, kind, !at)}
         className={`flex-1 flex flex-col items-center justify-center px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
           at
-            ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+            ? kind === 'internal'
+              ? // The same amber as the list's "approved internally".
+                'bg-[#F59E0B] text-white border-[#F59E0B] hover:bg-[#D97706]'
+              : 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
             : 'border-border text-text-muted hover:border-primary/50 hover:text-text-main'
         }`}
       >
