@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import {
-  Ban, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Undo2, X, Workflow,
+  addDays, addMonths, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, parseISO, startOfMonth, startOfWeek,
+} from 'date-fns'
+import {
+  Ban, CalendarDays, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Undo2, X, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
@@ -13,7 +15,7 @@ import {
 import type { TranslationKey } from '../../i18n/translations'
 
 const inputCls =
-  'w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30'
+  'w-full px-2.5 py-2 rounded-lg border border-border bg-surface text-xs text-text-main placeholder:text-text-subtle focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20'
 
 /** yyyy-MM-01 for the month a date is in. */
 const monthKey = (d: Date) => format(startOfMonth(d), 'yyyy-MM-01')
@@ -28,60 +30,61 @@ const normaliseUrl = (raw: string) => {
 type StepState = 'done' | 'current' | 'upcoming'
 
 /**
- * The streamline process: per client, two batches a month, two months on
- * screen. Each batch is a flow chart, one step after another: the recording
- * date, its approval, the content plan, the recording/editing plan, the Drive
- * folder with the numbered videos, then feedback and approval per video,
- * internal and the client's. Admins only.
+ * The streamline process: every client, one under the other, two batches a
+ * month for the two months on screen. A batch is a card of four panels, one
+ * per step, worked left to right: the recording date (set and approved), the
+ * content plan, the recording/editing plan, then the videos and their
+ * approval. Admins only.
  */
 export function StreamlineProcess() {
   const { t, dateLocale } = useT()
-  const { clients, loaded, error, load, clearError, renameClient } = useStreamlineStore()
+  const { clients, loaded, error, load, clearError } = useStreamlineStore()
 
   useEffect(() => {
     if (!loaded) load()
   }, [loaded, load])
-
-  // The client open, kept between visits.
-  const [clientId, setClientId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('flowdesk:streamlineClient')
-    } catch {
-      return null
-    }
-  })
-  const client = clients.find((c) => c.id === clientId) ?? clients[0]
-  useEffect(() => {
-    if (!client) return
-    try {
-      localStorage.setItem('flowdesk:streamlineClient', client.id)
-    } catch {
-      // Not kept; nothing else changes.
-    }
-  }, [client])
 
   // The first of the two months on screen: this month, until stepped.
   const [start, setStart] = useState(() => startOfMonth(new Date()))
   const months = [start, addMonths(start, 1)]
   const isNow = monthKey(start) === monthKey(new Date())
 
-  const [renaming, setRenaming] = useState(false)
-  const [rename, setRename] = useState('')
-
   // A missing table reads as a setup step, not as a broken page.
   const notRun = !!error && /does not exist|schema cache|relation/i.test(error)
 
   return (
-    <div className="animate-fade-in">
-      <div className="flex items-start gap-3 mb-5">
+    <div className="animate-fade-in max-w-[1500px]">
+      <header className="flex flex-wrap items-center gap-3 mb-6">
         <div className="w-10 h-10 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0">
           <Workflow size={20} />
         </div>
-        <div>
+        <div className="min-w-0">
           <h1 className="text-text-main font-semibold text-xl">{t('sl_title')}</h1>
           <p className="text-text-muted text-sm">{t('sl_subtitle')}</p>
         </div>
-      </div>
+        {/* The two months on screen, for every client at once. */}
+        <div className="ml-auto flex items-center gap-2">
+          {!isNow && (
+            <button
+              onClick={() => setStart(startOfMonth(new Date()))}
+              className="px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-medium text-text-muted hover:text-text-main"
+            >
+              {t('sl_today')}
+            </button>
+          )}
+          <div className="flex items-center rounded-lg border border-border bg-surface">
+            <button onClick={() => setStart((s) => addMonths(s, -1))} className="p-2 text-text-muted hover:text-text-main" title={t('sl_prev')}>
+              <ChevronLeft size={15} />
+            </button>
+            <span className="px-2 text-sm font-medium text-text-main capitalize min-w-[150px] text-center">
+              {format(months[0], 'MMM yyyy', dateLocale)} – {format(months[1], 'MMM yyyy', dateLocale)}
+            </span>
+            <button onClick={() => setStart((s) => addMonths(s, 1))} className="p-2 text-text-muted hover:text-text-main" title={t('sl_next')}>
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+      </header>
 
       {error && (
         <div className="mb-4 flex items-start gap-2 px-3 py-2 rounded-lg bg-danger/10 text-danger text-xs">
@@ -92,115 +95,82 @@ export function StreamlineProcess() {
         </div>
       )}
 
-      {/* One tab per client. The clients are fixed: no adding from here. */}
-      <div className="border-b border-border flex items-end gap-0 mb-4 overflow-x-auto">
-        {clients.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => {
-              setClientId(c.id)
-              setRenaming(false)
-            }}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
-              client?.id === c.id
-                ? 'border-primary text-primary'
-                : 'border-transparent text-text-muted hover:text-text-main'
-            }`}
-          >
-            {c.name}
-          </button>
-        ))}
-      </div>
-
-      {!loaded ? null : !client ? (
+      {!loaded ? null : clients.length === 0 ? (
         <p className="text-text-muted text-sm py-8 text-center">{t('sl_noClients')}</p>
       ) : (
-        <>
-          {/* The client's name, renamable, and the two months on screen. */}
-          <div className="flex flex-wrap items-center gap-2 mb-4">
-            {renaming ? (
-              <form
-                className="flex items-center gap-1"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  renameClient(client.id, rename).then(() => setRenaming(false))
-                }}
-              >
-                <input autoFocus value={rename} onChange={(e) => setRename(e.target.value)} className={`${inputCls} w-56 text-sm`} />
-                <button type="submit" className="p-1.5 rounded-md text-primary hover:bg-primary-light" title={t('ui_save')}>
-                  <Check size={14} />
-                </button>
-                <button type="button" onClick={() => setRenaming(false)} className="p-1.5 rounded-md text-text-subtle hover:bg-surface-2" title={t('ui_cancel')}>
-                  <X size={14} />
-                </button>
-              </form>
-            ) : (
-              <h2 className="text-text-main font-semibold text-base flex items-center gap-1.5">
-                {client.name}
-                <button
-                  onClick={() => {
-                    setRename(client.name)
-                    setRenaming(true)
-                  }}
-                  className="p-1 rounded text-text-subtle hover:text-text-main hover:bg-surface-2"
-                  title={t('sl_rename')}
-                >
-                  <Pencil size={12} />
-                </button>
-              </h2>
-            )}
-            <div className="ml-auto flex items-center gap-1">
-              <button
-                onClick={() => setStart((s) => addMonths(s, -1))}
-                className="p-1.5 rounded-md text-text-muted hover:bg-surface-2"
-                title={t('sl_prev')}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <span className="text-sm font-medium text-text-main px-1 capitalize">
-                {format(months[0], 'MMM yyyy', dateLocale)} – {format(months[1], 'MMM yyyy', dateLocale)}
-              </span>
-              <button
-                onClick={() => setStart((s) => addMonths(s, 1))}
-                className="p-1.5 rounded-md text-text-muted hover:bg-surface-2"
-                title={t('sl_next')}
-              >
-                <ChevronRight size={16} />
-              </button>
-              {!isNow && (
-                <button
-                  onClick={() => setStart(startOfMonth(new Date()))}
-                  className="ml-1 px-2.5 py-1 rounded-md text-xs font-medium text-text-muted hover:bg-surface-2 border border-border"
-                >
-                  {t('sl_today')}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* One row per batch, in date order: the earlier month first,
-              and in each month its second half above its first. Each row
-              runs left to right, one step after another. */}
-          <div className="space-y-3">
-            {months.flatMap((m) =>
-              ([1, 2] as const).map((half) => (
-                <BatchFlow
-                  key={`${monthKey(m)}-${half}`}
-                  client={client}
-                  month={monthKey(m)}
-                  half={half}
-                  monthLabel={format(m, 'MMMM yyyy', dateLocale)}
-                />
-              )),
-            )}
-          </div>
-        </>
+        // Every client, one under the other: scrolled, not switched between.
+        <div className="space-y-10">
+          {clients.map((c) => (
+            <ClientSection key={c.id} client={c} months={months} />
+          ))}
+        </div>
       )}
     </div>
   )
 }
 
-// ─── One batch, as a flow chart ─────────────────────────────────────────────
+// ─── One client: its name, then its batches in date order ──────────────────
+
+function ClientSection({ client, months }: { client: StreamlineClient; months: Date[] }) {
+  const { t, dateLocale } = useT()
+  const renameClient = useStreamlineStore((s) => s.renameClient)
+  const [renaming, setRenaming] = useState(false)
+  const [name, setName] = useState('')
+
+  return (
+    <section>
+      <div className="group flex items-center gap-2 mb-3 pb-2 border-b border-border">
+        {renaming ? (
+          <form
+            className="flex items-center gap-1"
+            onSubmit={(e) => {
+              e.preventDefault()
+              renameClient(client.id, name).then(() => setRenaming(false))
+            }}
+          >
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={`${inputCls} w-64 text-sm`} />
+            <button type="submit" className="p-1.5 rounded-md text-primary hover:bg-primary-light" title={t('ui_save')}>
+              <Check size={14} />
+            </button>
+            <button type="button" onClick={() => setRenaming(false)} className="p-1.5 rounded-md text-text-subtle hover:bg-surface-2" title={t('ui_cancel')}>
+              <X size={14} />
+            </button>
+          </form>
+        ) : (
+          <>
+            <h2 className="text-lg font-semibold text-text-main">{client.name}</h2>
+            <button
+              onClick={() => {
+                setName(client.name)
+                setRenaming(true)
+              }}
+              className="p-1 rounded text-text-subtle opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-text-main hover:bg-surface-2 transition-opacity"
+              title={t('sl_rename')}
+            >
+              <Pencil size={12} />
+            </button>
+          </>
+        )}
+      </div>
+      {/* In date order: a month's first half, then its second, then the next month. */}
+      <div className="space-y-3">
+        {months.flatMap((m) =>
+          ([1, 2] as const).map((half) => (
+            <BatchFlow
+              key={`${monthKey(m)}-${half}`}
+              client={client}
+              month={monthKey(m)}
+              half={half}
+              monthLabel={format(m, 'MMMM yyyy', dateLocale)}
+            />
+          )),
+        )}
+      </div>
+    </section>
+  )
+}
+
+// ─── One batch: four panels, one per step ───────────────────────────────────
 
 function BatchFlow({
   client, month, half, monthLabel,
@@ -242,23 +212,29 @@ function BatchFlow({
   const currentIdx = done.findIndex((d) => !d)
   const stateOf = (i: number): StepState => (done[i] ? 'done' : i === currentIdx ? 'current' : 'upcoming')
   const complete = currentIdx === -1
+  const doneCount = done.filter(Boolean).length
+
+  const primaryBtn =
+    'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
+  const secondaryBtn =
+    'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-surface text-xs font-medium text-text-main hover:bg-surface-2 transition-colors'
+
+  // Half a batch's videos in each column, read down then across.
+  const rows = Math.ceil(videos.length / 2)
 
   const steps: { title: string; body: React.ReactNode }[] = [
     {
       title: t('sl_step_date'),
       body: (
-        <div className="space-y-1.5">
-          <input
-            type="date"
-            value={batch?.recordingDate ?? ''}
-            onChange={(e) =>
-              // A new date is a new date to approve.
-              save({ recordingDate: e.target.value || null, recordingApprovedAt: null, recordingApprovedBy: null })
-            }
-            className={inputCls}
+        <div className="space-y-2">
+          <DateField
+            value={batch?.recordingDate ?? null}
+            month={month}
+            // A new date is a new date to approve.
+            onChange={(d) => save({ recordingDate: d, recordingApprovedAt: null, recordingApprovedBy: null })}
           />
           {batch?.recordingApprovedAt ? (
-            <div className="flex items-center gap-2 text-xs text-text-muted">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-success-bg text-xs">
               <span className="flex items-center gap-1 text-success font-medium">
                 <Check size={12} />
                 {t('sl_approvedOn').replace('{date}', format(parseISO(batch.recordingApprovedAt), 'd MMM', dateLocale))}
@@ -274,9 +250,10 @@ function BatchFlow({
             <button
               disabled={!batch?.recordingDate}
               onClick={() => save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })}
-              className="px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className={primaryBtn}
               title={batch?.recordingDate ? undefined : t('sl_setDateFirst')}
             >
+              <Check size={13} />
               {t('sl_approveDate')}
             </button>
           )}
@@ -286,34 +263,34 @@ function BatchFlow({
     {
       title: t('sl_step_contentPlan'),
       body: (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {plan?.pdfPath ? (
             <button
               onClick={async () => {
                 const url = await pdfUrl(plan.pdfPath!)
                 if (url) window.open(url, '_blank', 'noopener')
               }}
-              className="flex items-center gap-1 px-2 py-1 rounded-md bg-success-bg text-xs text-success font-medium hover:underline"
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-success-bg text-xs text-success font-medium hover:underline"
             >
-              <Download size={11} />
+              <Download size={13} />
               {t('cp_pdfReady')}
             </button>
-          ) : plan && planVideos.length > 0 ? (
-            <p className="text-xs text-text-muted">
-              {t('cp_approvedCount').replace('{n}', String(planApproved)).replace('{total}', String(planVideos.length))}
+          ) : (
+            <p className="px-2.5 py-2 rounded-lg bg-surface-2 text-xs text-text-muted">
+              {plan && planVideos.length > 0
+                ? t('cp_approvedCount').replace('{n}', String(planApproved)).replace('{total}', String(planVideos.length))
+                : t('cp_noPlan')}
             </p>
-          ) : null}
-          <button
-            onClick={openBuilder}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors"
-          >
-            <FileText size={12} />
+          )}
+          {/* Bold only when the content plan is the step being worked on. */}
+          <button onClick={openBuilder} className={stateOf(1) === 'current' ? primaryBtn : secondaryBtn}>
+            <FileText size={13} />
             {t('cp_openBuilder')}
           </button>
           {/* Plans linked before the builder existed stay reachable. */}
           {batch?.contentPlanUrl && (
             <div>
-              <p className="text-[10px] text-text-subtle mb-0.5">{t('cp_oldLink')}</p>
+              <p className="text-[10px] text-text-subtle mb-1">{t('cp_oldLink')}</p>
               <LinkField value={batch.contentPlanUrl} onSave={(url) => save({ contentPlanUrl: url })} />
             </div>
           )}
@@ -327,7 +304,7 @@ function BatchFlow({
     {
       title: t('sl_step_videos'),
       body: (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {/* One folder from the videographer fills every video's link. */}
           <div>
             <LinkField
@@ -355,10 +332,13 @@ function BatchFlow({
             <p className="text-xs text-text-subtle">{t('sl_videosFromPlan')}</p>
           ) : (
             <div>
-              {/* One line per video; clicking it opens the video: links, approvals, rejection, notes. */}
-              <ol className="space-y-0.5">
+              {/* Each video is its number and title; clicking it opens everything else. */}
+              <ol
+                className="grid grid-flow-col grid-cols-2 gap-x-3 gap-y-0.5"
+                style={{ gridTemplateRows: `repeat(${rows}, auto)` }}
+              >
                 {videos.map((v, i) => (
-                  <li key={v.id}>
+                  <li key={v.id} className="min-w-0">
                     <button
                       onClick={() => setOpenVideo(v.id)}
                       className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-left transition-colors ${
@@ -393,36 +373,46 @@ function BatchFlow({
   const video = openVideo ? videos.find((v) => v.id === openVideo) : undefined
 
   return (
-    <div className={`bg-surface rounded-xl border p-3 ${complete ? 'border-success/40' : 'border-border'}`}>
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-sm font-semibold text-text-main capitalize">{monthLabel}</span>
-        <span className="text-xs text-text-muted">· {half === 1 ? t('sl_half1') : t('sl_half2')}</span>
-        {complete && (
-          <span className="ml-auto flex items-center gap-1 text-[11px] font-medium text-success">
-            <Check size={12} />
-            {t('sl_complete')}
+    <div className={`bg-surface rounded-xl border p-4 ${complete ? 'border-success/40' : 'border-border'}`}>
+      <div className="flex items-center gap-3 mb-3">
+        <h3 className="text-sm font-semibold text-text-main">
+          <span className="capitalize">{monthLabel}</span>
+          <span className="font-normal text-text-muted"> · {half === 1 ? t('sl_half1') : t('sl_half2')}</span>
+        </h3>
+        <div className="ml-auto flex items-center gap-2.5">
+          {complete ? (
+            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-bg text-[11px] font-medium text-success">
+              <Check size={11} />
+              {t('sl_complete')}
+            </span>
+          ) : (
+            <span className="text-[11px] text-text-muted">
+              {t('sl_stepsDone').replace('{n}', String(doneCount)).replace('{total}', String(steps.length))}
+            </span>
+          )}
+          {/* One segment per step. */}
+          <span className="flex gap-1" aria-hidden>
+            {steps.map((_, i) => (
+              <span
+                key={i}
+                className={`w-6 h-1.5 rounded-full ${
+                  stateOf(i) === 'done' ? 'bg-success' : stateOf(i) === 'current' ? 'bg-primary/60' : 'bg-border'
+                }`}
+              />
+            ))}
           </span>
-        )}
+        </div>
       </div>
-      {/* Padded so the current step's glow is not clipped by the scrolling
-          row, with the margin taking the padding back. */}
-      {/* Four equal steps across, evenly spaced. On a narrow window the row scrolls sideways rather
-          than squeezing the steps to nothing. */}
-      <ol className="grid grid-cols-[repeat(4,minmax(220px,1fr))] gap-x-3 overflow-x-auto p-1.5 -m-1.5">
+      {/* Four panels: the date narrow, the two plans the same width, the
+          videos widest. On a narrow window the row scrolls sideways rather
+          than squeezing them. */}
+      <div className="grid grid-cols-[minmax(190px,0.85fr)_minmax(220px,1fr)_minmax(220px,1fr)_minmax(420px,2.3fr)] gap-3 overflow-x-auto">
         {steps.map((step, i) => (
-          <Step
-            key={i}
-            n={i + 1}
-            state={stateOf(i)}
-            title={step.title}
-            first={i === 0}
-            last={i === steps.length - 1}
-            prevDone={i > 0 && stateOf(i - 1) === 'done'}
-          >
+          <StepPanel key={i} n={i + 1} state={stateOf(i)} title={step.title}>
             {step.body}
-          </Step>
+          </StepPanel>
         ))}
-      </ol>
+      </div>
       {video && (
         <VideoDialog
           video={video}
@@ -435,52 +425,181 @@ function BatchFlow({
   )
 }
 
-/** One box of the flow chart, joined to the next by a line to its right. */
-function Step({
-  n, state, title, first, last, prevDone, children,
-}: {
-  n: number
-  state: StepState
-  title: string
-  first: boolean
-  last: boolean
-  prevDone: boolean
-  children: React.ReactNode
-}) {
-  // Each circle sits in the middle of its column, the lines running from
-  // centre to centre across the gaps, so the steps are evenly spaced and the
-  // chart has the same margin on both sides.
-  const line = (on: boolean, side: 'left' | 'right', hidden: boolean) => (
-    <span
-      className={`flex-1 h-0.5 ${side === 'left' ? '-ml-1.5 mr-1.5' : 'ml-1.5 -mr-1.5'} ${
-        hidden ? 'invisible' : on ? 'bg-success/60' : 'bg-border'
-      }`}
-      aria-hidden
-    />
-  )
+/** One step of a batch: its number (a tick once done), its title, and what it needs. */
+function StepPanel({
+  n, state, title, children,
+}: { n: number; state: StepState; title: string; children: React.ReactNode }) {
   return (
-    <li className="min-w-0 flex flex-col">
-      <div className="flex items-center mb-2">
-        {line(prevDone, 'left', first)}
+    <div
+      className={`min-w-0 flex flex-col rounded-lg border p-3 ${
+        state === 'current' ? 'border-primary/40 bg-primary-light/40' : 'border-border bg-bg/60'
+      }`}
+    >
+      <div className="flex items-center gap-2 mb-2.5">
         <span
-          className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-semibold ${
+          className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 text-[10px] font-semibold ${
             state === 'done'
               ? 'bg-success text-white'
               : state === 'current'
-                ? 'bg-primary text-white ring-4 ring-primary/15'
-                : 'bg-surface-2 text-text-subtle border border-border'
+                ? 'bg-primary text-white'
+                : 'bg-surface text-text-subtle border border-border'
           }`}
         >
-          {state === 'done' ? <Check size={12} /> : n}
+          {state === 'done' ? <Check size={11} /> : n}
         </span>
-        {/* On to the next step: coloured once this one is done. */}
-        {line(state === 'done', 'right', last)}
+        <span
+          className={`text-xs font-semibold truncate ${
+            state === 'current' ? 'text-primary' : state === 'done' ? 'text-text-main' : 'text-text-muted'
+          }`}
+        >
+          {title}
+        </span>
       </div>
-      <div className={`min-w-0 ${state === 'upcoming' ? 'opacity-60 focus-within:opacity-100 hover:opacity-100' : ''}`}>
-        <p className={`text-xs font-medium mb-1.5 text-center ${state === 'current' ? 'text-primary' : 'text-text-main'}`}>{title}</p>
-        {children}
-      </div>
-    </li>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
+
+/**
+ * A date, chosen from a small calendar in the app's own style rather than the
+ * browser's. Monday first; every day is a working day, so none is greyed.
+ */
+function DateField({
+  value, month, onChange,
+}: { value: string | null; month: string; onChange: (date: string | null) => void }) {
+  const { t, dateLocale } = useT()
+  const selected = value ? parseISO(value) : null
+  // With no date yet, the calendar opens on the batch's own month.
+  const startView = () => startOfMonth(selected ?? parseISO(month))
+  const [open, setOpen] = useState(false)
+  const [view, setView] = useState(startView)
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const outside = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (!panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    // Placed on the page, not inside the panel, so nothing clips it; a
+    // scroll would leave it floating, so it closes instead.
+    const scrolled = (e: Event) => {
+      if (!panel.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', outside)
+    document.addEventListener('keydown', key)
+    window.addEventListener('scroll', scrolled, true)
+    return () => {
+      document.removeEventListener('mousedown', outside)
+      document.removeEventListener('keydown', key)
+      window.removeEventListener('scroll', scrolled, true)
+    }
+  }, [open])
+
+  const toggle = () => {
+    if (open) return setOpen(false)
+    const r = button.current?.getBoundingClientRect()
+    // Below the field, or above it when the window has no room underneath.
+    const height = 340
+    if (r) {
+      const top = r.bottom + 6 + height > window.innerHeight ? Math.max(8, r.top - 6 - height) : r.bottom + 6
+      setAt({ top, left: Math.min(r.left, window.innerWidth - 272) })
+    }
+    setView(startView())
+    setOpen(true)
+  }
+  const pick = (d: Date | null) => {
+    onChange(d ? format(d, 'yyyy-MM-dd') : null)
+    setOpen(false)
+  }
+
+  const days: Date[] = []
+  for (
+    let d = startOfWeek(startOfMonth(view), { weekStartsOn: 1 });
+    d <= endOfWeek(endOfMonth(view), { weekStartsOn: 1 });
+    d = addDays(d, 1)
+  ) {
+    days.push(d)
+  }
+  const today = new Date()
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        onClick={toggle}
+        className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border bg-surface text-xs text-left transition-colors ${
+          open ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:border-primary/40'
+        }`}
+      >
+        <CalendarDays size={14} className={selected ? 'text-primary' : 'text-text-subtle'} />
+        <span className={`truncate ${selected ? 'text-text-main font-medium capitalize' : 'text-text-subtle'}`}>
+          {selected ? format(selected, 'EEE, d MMM yyyy', dateLocale) : t('sl_chooseDate')}
+        </span>
+      </button>
+      {open && at && (
+        <div
+          ref={panel}
+          className="fixed z-50 w-64 rounded-xl border border-border bg-surface shadow-xl p-3"
+          style={{ top: at.top, left: at.left }}
+        >
+          <div className="flex items-center justify-between mb-2">
+            <button onClick={() => setView((v) => addMonths(v, -1))} className="p-1.5 rounded-md text-text-muted hover:bg-surface-2" title={t('sl_prev')}>
+              <ChevronLeft size={14} />
+            </button>
+            <span className="text-sm font-semibold text-text-main capitalize">{format(view, 'MMMM yyyy', dateLocale)}</span>
+            <button onClick={() => setView((v) => addMonths(v, 1))} className="p-1.5 rounded-md text-text-muted hover:bg-surface-2" title={t('sl_next')}>
+              <ChevronRight size={14} />
+            </button>
+          </div>
+          <div className="grid grid-cols-7 mb-1">
+            {days.slice(0, 7).map((d) => (
+              <span key={d.toISOString()} className="text-center text-[10px] font-medium uppercase text-text-subtle py-1">
+                {format(d, 'EEEEEE', dateLocale)}
+              </span>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-0.5">
+            {days.map((d) => {
+              const isSel = !!selected && isSameDay(d, selected)
+              const isToday = isSameDay(d, today)
+              const inMonth = isSameMonth(d, view)
+              return (
+                <button
+                  key={d.toISOString()}
+                  onClick={() => pick(d)}
+                  className={`h-8 rounded-lg text-xs tabular-nums transition-colors ${
+                    isSel
+                      ? 'bg-primary text-white font-semibold'
+                      : isToday
+                        ? 'text-primary font-semibold ring-1 ring-inset ring-primary/40 hover:bg-primary-light'
+                        : inMonth
+                          ? 'text-text-main hover:bg-surface-2'
+                          : 'text-text-subtle/50 hover:bg-surface-2'
+                  }`}
+                >
+                  {format(d, 'd')}
+                </button>
+              )
+            })}
+          </div>
+          <div className="flex items-center justify-between mt-2 pt-2 border-t border-border">
+            <button onClick={() => pick(today)} className="px-2 py-1 rounded-md text-xs font-medium text-primary hover:bg-primary-light">
+              {t('sl_dateToday')}
+            </button>
+            {selected && (
+              <button onClick={() => pick(null)} className="px-2 py-1 rounded-md text-xs text-text-muted hover:bg-surface-2">
+                {t('sl_clearDate')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -576,15 +695,15 @@ function LinkField({
       // Shown as typed.
     }
     return (
-      <div className="flex items-center gap-1 min-w-0">
+      <div className="w-full flex items-center gap-1 min-w-0">
         <a
           href={value}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-1 min-w-0 px-2 py-1 rounded-md bg-surface-2 text-xs text-primary hover:underline"
+          className="flex-1 flex items-center gap-2 min-w-0 px-2.5 py-2 rounded-lg border border-border bg-surface text-xs text-primary font-medium hover:border-primary/40"
           title={value}
         >
-          <ExternalLink size={11} className="flex-shrink-0" />
+          <ExternalLink size={13} className="flex-shrink-0" />
           <span className="truncate">{label}</span>
         </a>
         <button
@@ -592,10 +711,10 @@ function LinkField({
             setDraft(value)
             setEditing(true)
           }}
-          className="p-1 rounded text-text-subtle hover:text-text-main hover:bg-surface-2 flex-shrink-0"
+          className="p-2 rounded-lg text-text-subtle hover:text-text-main hover:bg-surface-2 flex-shrink-0"
           title={t('ui_edit')}
         >
-          <Pencil size={11} />
+          <Pencil size={12} />
         </button>
       </div>
     )
@@ -629,7 +748,6 @@ function LinkField({
   )
 }
 
-/** How much feedback a video has, when it has any. */
 // ─── One video: approvals, rejection, editing notes ──────────────────────────────────────
 
 function VideoDialog({
