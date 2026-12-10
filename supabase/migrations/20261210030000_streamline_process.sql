@@ -60,7 +60,13 @@ create table if not exists public.streamline_feedback (
 );
 create index if not exists streamline_feedback_video_idx on public.streamline_feedback(video_id);
 
--- Owner only, every table, every action.
+-- Owner only, every table, every action. Switched on in plain statements
+-- (as well as in the loop) so the SQL editor's check can see it.
+alter table public.streamline_clients enable row level security;
+alter table public.streamline_batches enable row level security;
+alter table public.streamline_videos enable row level security;
+alter table public.streamline_feedback enable row level security;
+
 do $$
 declare
   t text;
