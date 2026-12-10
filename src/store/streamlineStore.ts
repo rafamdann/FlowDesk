@@ -126,6 +126,8 @@ export interface StreamlineVideo {
   batchId: string
   position: number
   title: string
+  /** The link to the video itself, to watch before approving. */
+  url: string | null
   internalApprovedAt: string | null
   internalApprovedBy: string | null
   externalApprovedAt: string | null
@@ -210,6 +212,7 @@ const toVideo = (r: any): StreamlineVideo => ({
   batchId: r.batch_id,
   position: r.position,
   title: r.title,
+  url: r.url ?? null,
   internalApprovedAt: r.internal_approved_at,
   internalApprovedBy: r.internal_approved_by,
   externalApprovedAt: r.external_approved_at,
@@ -368,9 +371,9 @@ interface StreamlineState {
   renameClient: (id: string, name: string) => Promise<void>
   /** Saves part of a batch, making the batch first if this is its first entry. */
   updateBatch: (clientId: string, month: string, half: 1 | 2, patch: BatchPatch) => Promise<void>
-  addVideo: (clientId: string, month: string, half: 1 | 2, title: string) => Promise<void>
-  renameVideo: (id: string, title: string) => Promise<void>
-  removeVideo: (id: string) => Promise<void>
+  setVideoUrl: (id: string, url: string | null) => Promise<void>
+  /** Reads a batch's list again: the database fills it from the content plan. */
+  reloadVideos: (batchId: string) => Promise<void>
   setApproval: (videoId: string, kind: 'internal' | 'external', approved: boolean) => Promise<void>
   addFeedback: (videoId: string, body: string) => Promise<void>
   updateClient: (id: string, patch: ClientPatch) => Promise<void>
@@ -492,41 +495,21 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
       }
     },
 
-    addVideo: async (clientId, month, half, title) => {
-      title = title.trim()
-      if (!title) return
-      const batchId = await ensureBatch(clientId, month, half)
-      if (!batchId) return
-      const position = Math.max(0, ...get().videos.filter((v) => v.batchId === batchId).map((v) => v.position)) + 1
-      const { data, error } = await supabase
-        .from('streamline_videos')
-        .insert({ batch_id: batchId, title, position })
-        .select('*')
-        .single()
-      if (error || !data) return fail('could not add the video', error?.message ?? 'no row')
-      set((s) => ({ videos: [...s.videos, toVideo(data)] }))
-    },
-
-    renameVideo: async (id, title) => {
-      title = title.trim()
-      if (!title) return
+    setVideoUrl: async (id, url) => {
       const prev = get().videos
-      set({ videos: prev.map((v) => (v.id === id ? { ...v, title } : v)) })
-      const { error } = await supabase.from('streamline_videos').update({ title }).eq('id', id)
+      set({ videos: prev.map((v) => (v.id === id ? { ...v, url } : v)) })
+      const { error } = await supabase.from('streamline_videos').update({ url }).eq('id', id)
       if (error) {
         set({ videos: prev })
-        fail('could not rename the video', error.message)
+        fail('could not save the link', error.message)
       }
     },
 
-    removeVideo: async (id) => {
-      const prev = get()
-      set({ videos: prev.videos.filter((v) => v.id !== id), feedback: prev.feedback.filter((f) => f.videoId !== id) })
-      const { error } = await supabase.from('streamline_videos').delete().eq('id', id)
-      if (error) {
-        set({ videos: prev.videos, feedback: prev.feedback })
-        fail('could not remove the video', error.message)
-      }
+    reloadVideos: async (batchId) => {
+      const { data, error } = await supabase.from('streamline_videos').select('*').eq('batch_id', batchId).order('position')
+      if (error) return fail('could not load the videos', error.message)
+      const rows = (data ?? []).map(toVideo)
+      set((st) => ({ videos: [...st.videos.filter((v) => v.batchId !== batchId), ...rows] }))
     },
 
     setApproval: async (videoId, kind, approved) => {
@@ -617,6 +600,7 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
           set((s) => ({ planVideos: [...s.planVideos.filter((v) => v.planId !== plan.id), ...rows] }))
         }
       }
+      await get().reloadVideos(plan.batchId)
       return plan.id
     },
 
@@ -652,6 +636,11 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
       if (error) {
         set({ planVideos: prev })
         fail('could not save the video', error.message)
+        return
+      }
+      if ('title' in patch) {
+        const plan = get().plans.find((p) => p.id === current.planId)
+        if (plan) await get().reloadVideos(plan.batchId)
       }
     },
 
@@ -727,6 +716,9 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
         if (data?.video) {
           const v = toPlanVideo(data.video)
           set((s) => ({ planVideos: s.planVideos.map((x) => (x.id === v.id ? v : x)) }))
+          // A new title shows in the batch's list too.
+          const plan = get().plans.find((p) => p.id === v.planId)
+          if (plan) await get().reloadVideos(plan.batchId)
         }
         if (data?.plan) {
           const p = toPlan(data.plan)
@@ -764,30 +756,6 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
       }
       set((s) => ({ plans: s.plans.map((p) => (p.id === planId ? { ...p, pdfPath: path, pdfBuiltAt: builtAt } : p)) }))
 
-      // The plan's videos become the batch's numbered list: renamed in place
-      // where the list already has them, so approvals and feedback stay put.
-      const planVids = get()
-        .planVideos.filter((v) => v.planId === planId)
-        .sort((a, b) => a.position - b.position)
-      const listed = get()
-        .videos.filter((v) => v.batchId === plan.batchId)
-        .sort((a, b) => a.position - b.position)
-      for (let i = 0; i < planVids.length; i++) {
-        const title = planVids[i].title.trim()
-        if (!title) continue
-        const existing = listed[i]
-        if (existing) {
-          if (existing.title !== title) await get().renameVideo(existing.id, title)
-        } else {
-          const { data, error: insErr } = await supabase
-            .from('streamline_videos')
-            .insert({ batch_id: plan.batchId, title, position: i + 1 })
-            .select('*')
-            .single()
-          if (insErr || !data) fail('could not add the video', insErr?.message ?? 'no row')
-          else set((s) => ({ videos: [...s.videos, toVideo(data)] }))
-        }
-      }
       return true
     },
 

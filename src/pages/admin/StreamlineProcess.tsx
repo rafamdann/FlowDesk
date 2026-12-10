@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import {
-  Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Plus, X, MessageSquare, Trash2, Workflow,
+  Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Plus, X, MessageSquare, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
@@ -214,12 +214,12 @@ export function StreamlineProcess() {
             </div>
           </div>
 
-          {/* One row per batch, the newest at the top: the later month first,
+          {/* One row per batch, in date order: the earlier month first,
               and in each month its second half above its first. Each row
               runs left to right, one step after another. */}
           <div className="space-y-3">
-            {[...months].reverse().flatMap((m) =>
-              ([2, 1] as const).map((half) => (
+            {months.flatMap((m) =>
+              ([1, 2] as const).map((half) => (
                 <BatchFlow
                   key={`${monthKey(m)}-${half}`}
                   client={client}
@@ -247,7 +247,7 @@ function BatchFlow({
   )
   const allVideos = useStreamlineStore((s) => s.videos)
   const videos = batch ? allVideos.filter((v) => v.batchId === batch.id).sort((a, b) => a.position - b.position) : []
-  const { updateBatch, addVideo, setApproval, pdfUrl } = useStreamlineStore()
+  const { updateBatch, setApproval, setVideoUrl, pdfUrl } = useStreamlineStore()
   const plan = useStreamlineStore((s) => (batch ? s.plans.find((p) => p.batchId === batch.id) : undefined))
   const allPlanVideos = useStreamlineStore((s) => s.planVideos)
   const planVideos = plan ? allPlanVideos.filter((v) => v.planId === plan.id) : []
@@ -258,7 +258,6 @@ function BatchFlow({
   const save = (patch: Parameters<typeof updateBatch>[3]) => updateBatch(client.id, month, half, patch)
 
   const [openVideo, setOpenVideo] = useState<string | null>(null)
-  const [newVideo, setNewVideo] = useState('')
 
   const internalCount = videos.filter((v) => v.internalApprovedAt).length
   const externalCount = videos.filter((v) => v.externalApprovedAt).length
@@ -360,18 +359,21 @@ function BatchFlow({
       title: t('sl_step_videos'),
       body: (
         <div className="space-y-2">
-          {videos.length > 0 && (
+          {videos.length === 0 ? (
+            <p className="text-xs text-text-subtle">{t('sl_videosFromPlan')}</p>
+          ) : (
             <div>
               {/* Which box is which, once above the list. */}
               <div className="flex items-center gap-2 px-2 pb-0.5 text-[10px] text-text-subtle">
                 <span className="flex-1" />
+                <span className="w-24 text-center">{t('sl_colLink')}</span>
                 <span className="w-9 text-center" title={t('sl_approveInternal')}>{t('sl_colInternal')}</span>
                 <span className="w-9 text-center" title={t('sl_approveClient')}>{t('sl_colClient')}</span>
               </div>
               <ol className="space-y-0.5">
                 {videos.map((v, i) => (
                   <li key={v.id} className="flex items-center gap-2 px-2 py-1 rounded-md text-xs hover:bg-surface-2 transition-colors">
-                    {/* The title opens the video: feedback, renaming, removing. */}
+                    {/* The title opens the video's feedback. Titles come from the content plan. */}
                     <button
                       onClick={() => setOpenVideo(v.id)}
                       className="flex-1 min-w-0 flex items-center gap-2 text-left"
@@ -381,6 +383,9 @@ function BatchFlow({
                       <span className="flex-1 min-w-0 truncate text-text-main">{v.title}</span>
                       <FeedbackCount videoId={v.id} />
                     </button>
+                    <span className="w-24 flex-shrink-0">
+                      <VideoLink value={v.url} onSave={(url) => setVideoUrl(v.id, url)} />
+                    </span>
                     <span className="w-9 flex justify-center">
                       <input
                         type="checkbox"
@@ -404,28 +409,6 @@ function BatchFlow({
               </ol>
             </div>
           )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              addVideo(client.id, month, half, newVideo).then(() => setNewVideo(''))
-            }}
-            className="flex items-center gap-1"
-          >
-            <input
-              value={newVideo}
-              onChange={(e) => setNewVideo(e.target.value)}
-              placeholder={t('sl_addVideo')}
-              className={inputCls}
-            />
-            <button
-              type="submit"
-              disabled={!newVideo.trim()}
-              className="p-1.5 rounded-md text-primary hover:bg-primary-light disabled:opacity-30 flex-shrink-0"
-              title={t('sl_addVideo')}
-            >
-              <Plus size={14} />
-            </button>
-          </form>
         </div>
       ),
     },
@@ -499,6 +482,53 @@ function Step({
         {children}
       </div>
     </li>
+  )
+}
+
+/** The link to one video: a small box to paste it in, then an "open" link. */
+function VideoLink({ value, onSave }: { value: string | null; onSave: (url: string | null) => void }) {
+  const { t } = useT()
+  const [editing, setEditing] = useState(false)
+  if (value && !editing) {
+    return (
+      <span className="flex items-center gap-0.5">
+        <a
+          href={value}
+          target="_blank"
+          rel="noreferrer"
+          className="flex-1 min-w-0 flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-2 text-[11px] text-primary hover:underline"
+          title={value}
+        >
+          <ExternalLink size={10} className="flex-shrink-0" />
+          <span className="truncate">{t('sl_watch')}</span>
+        </a>
+        <button onClick={() => setEditing(true)} className="p-0.5 rounded text-text-subtle hover:text-text-main" title={t('ui_edit')}>
+          <Pencil size={10} />
+        </button>
+      </span>
+    )
+  }
+  const commit = (raw: string) => {
+    const url = normaliseUrl(raw)
+    if (url !== value) onSave(url)
+    setEditing(false)
+  }
+  return (
+    <input
+      autoFocus={editing}
+      defaultValue={value ?? ''}
+      placeholder={t('sl_pasteLink')}
+      onBlur={(e) => commit(e.target.value)}
+      onPaste={(e) => {
+        const box = e.currentTarget
+        window.setTimeout(() => box.blur(), 0)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        if (e.key === 'Escape') setEditing(false)
+      }}
+      className="w-full px-1.5 py-0.5 rounded border border-border bg-bg text-[11px] text-text-main focus:outline-none focus:ring-1 focus:ring-primary/30"
+    />
   )
 }
 
@@ -587,14 +617,12 @@ function FeedbackCount({ videoId }: { videoId: string }) {
 
 function VideoDialog({ video, number, onClose }: { video: StreamlineVideo; number: number; onClose: () => void }) {
   const { t, dateLocale } = useT()
-  const { setApproval, addFeedback, renameVideo, removeVideo } = useStreamlineStore()
+  const { setApproval, addFeedback } = useStreamlineStore()
   const allFeedback = useStreamlineStore((s) => s.feedback)
   const feedback = allFeedback.filter((f) => f.videoId === video.id)
   const employees = useEmployeeStore((s) => s.employees)
   const currentUser = useAuthStore((s) => s.currentUser)
-  const [title, setTitle] = useState(video.title)
   const [body, setBody] = useState('')
-  const [confirmRemove, setConfirmRemove] = useState(false)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -634,13 +662,18 @@ function VideoDialog({ video, number, onClose }: { video: StreamlineVideo; numbe
       >
         <div className="flex items-center gap-2 mb-4">
           <span className="text-text-subtle text-sm tabular-nums">{t('sl_video').replace('{n}', String(number))}</span>
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={() => title.trim() && title !== video.title && renameVideo(video.id, title)}
-            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-            className="flex-1 min-w-0 px-2 py-1 rounded-md bg-transparent text-text-main font-semibold text-base border border-transparent hover:border-border focus:border-border focus:outline-none"
-          />
+          <h3 className="flex-1 min-w-0 truncate px-2 py-1 text-text-main font-semibold text-base">{video.title}</h3>
+          {video.url && (
+            <a
+              href={video.url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-primary hover:bg-primary-light"
+            >
+              <ExternalLink size={12} />
+              {t('sl_watch')}
+            </a>
+          )}
           <button onClick={onClose} className="text-text-subtle hover:text-text-main p-1 rounded" title={t('ui_close')}>
             <X size={16} />
           </button>
@@ -695,33 +728,6 @@ function VideoDialog({ video, number, onClose }: { video: StreamlineVideo; numbe
           </button>
         </form>
 
-        <div className="mt-4 pt-3 border-t border-border flex items-center justify-end gap-2">
-          {confirmRemove ? (
-            <>
-              <span className="text-xs text-text-muted mr-auto">{t('sl_removeConfirm')}</span>
-              <button onClick={() => setConfirmRemove(false)} className="px-2.5 py-1.5 rounded-lg border border-border text-xs text-text-muted">
-                {t('ui_cancel')}
-              </button>
-              <button
-                onClick={() => {
-                  removeVideo(video.id)
-                  onClose()
-                }}
-                className="px-2.5 py-1.5 rounded-lg bg-danger text-white text-xs font-medium"
-              >
-                {t('sl_removeVideo')}
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={() => setConfirmRemove(true)}
-              className="flex items-center gap-1 text-xs text-text-subtle hover:text-danger"
-            >
-              <Trash2 size={12} />
-              {t('sl_removeVideo')}
-            </button>
-          )}
-        </div>
       </div>
     </div>
   )
