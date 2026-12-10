@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import {
-  Ban, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Plus, Undo2, X, Workflow,
+  Ban, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Undo2, X, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
@@ -36,7 +36,7 @@ type StepState = 'done' | 'current' | 'upcoming'
  */
 export function StreamlineProcess() {
   const { t, dateLocale } = useT()
-  const { clients, loaded, error, load, clearError, addClient, renameClient } = useStreamlineStore()
+  const { clients, loaded, error, load, clearError, renameClient } = useStreamlineStore()
 
   useEffect(() => {
     if (!loaded) load()
@@ -65,8 +65,6 @@ export function StreamlineProcess() {
   const months = [start, addMonths(start, 1)]
   const isNow = monthKey(start) === monthKey(new Date())
 
-  const [adding, setAdding] = useState(false)
-  const [newName, setNewName] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [rename, setRename] = useState('')
 
@@ -94,7 +92,7 @@ export function StreamlineProcess() {
         </div>
       )}
 
-      {/* One tab per client. */}
+      {/* One tab per client. The clients are fixed: no adding from here. */}
       <div className="border-b border-border flex items-end gap-0 mb-4 overflow-x-auto">
         {clients.map((c) => (
           <button
@@ -112,41 +110,6 @@ export function StreamlineProcess() {
             {c.name}
           </button>
         ))}
-        {adding ? (
-          <form
-            className="flex items-center gap-1 px-2 pb-1.5"
-            onSubmit={(e) => {
-              e.preventDefault()
-              addClient(newName).then(() => {
-                setNewName('')
-                setAdding(false)
-              })
-            }}
-          >
-            <input
-              autoFocus
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder={t('sl_clientName')}
-              className={`${inputCls} w-44`}
-              onKeyDown={(e) => e.key === 'Escape' && setAdding(false)}
-            />
-            <button type="submit" className="p-1.5 rounded-md text-primary hover:bg-primary-light" title={t('sl_addClient')}>
-              <Check size={14} />
-            </button>
-            <button type="button" onClick={() => setAdding(false)} className="p-1.5 rounded-md text-text-subtle hover:bg-surface-2" title={t('ui_cancel')}>
-              <X size={14} />
-            </button>
-          </form>
-        ) : (
-          <button
-            onClick={() => setAdding(true)}
-            className="flex items-center gap-1 px-3 py-2.5 text-xs text-text-subtle hover:text-text-main whitespace-nowrap"
-          >
-            <Plus size={13} />
-            {t('sl_addClient')}
-          </button>
-        )}
       </div>
 
       {!loaded ? null : !client ? (
@@ -447,7 +410,15 @@ function BatchFlow({
           than squeezing the steps to nothing. */}
       <ol className="grid grid-cols-[repeat(4,minmax(220px,1fr))] gap-x-3 overflow-x-auto p-1.5 -m-1.5">
         {steps.map((step, i) => (
-          <Step key={i} n={i + 1} state={stateOf(i)} title={step.title} last={i === steps.length - 1}>
+          <Step
+            key={i}
+            n={i + 1}
+            state={stateOf(i)}
+            title={step.title}
+            first={i === 0}
+            last={i === steps.length - 1}
+            prevDone={i > 0 && stateOf(i - 1) === 'done'}
+          >
             {step.body}
           </Step>
         ))}
@@ -466,11 +437,31 @@ function BatchFlow({
 
 /** One box of the flow chart, joined to the next by a line to its right. */
 function Step({
-  n, state, title, last, children,
-}: { n: number; state: StepState; title: string; last: boolean; children: React.ReactNode }) {
+  n, state, title, first, last, prevDone, children,
+}: {
+  n: number
+  state: StepState
+  title: string
+  first: boolean
+  last: boolean
+  prevDone: boolean
+  children: React.ReactNode
+}) {
+  // Each circle sits in the middle of its column, the lines running from
+  // centre to centre across the gaps, so the steps are evenly spaced and the
+  // chart has the same margin on both sides.
+  const line = (on: boolean, side: 'left' | 'right', hidden: boolean) => (
+    <span
+      className={`flex-1 h-0.5 ${side === 'left' ? '-ml-1.5 mr-1.5' : 'ml-1.5 -mr-1.5'} ${
+        hidden ? 'invisible' : on ? 'bg-success/60' : 'bg-border'
+      }`}
+      aria-hidden
+    />
+  )
   return (
     <li className="min-w-0 flex flex-col">
       <div className="flex items-center mb-2">
+        {line(prevDone, 'left', first)}
         <span
           className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-[11px] font-semibold ${
             state === 'done'
@@ -482,17 +473,11 @@ function Step({
         >
           {state === 'done' ? <Check size={12} /> : n}
         </span>
-        {/* The line on to the next step: coloured once this one is done. It
-            runs into the gap so the steps read as one connected flow. */}
-        {!last && (
-          <span
-            className={`flex-1 h-0.5 ml-1.5 -mr-3 ${state === 'done' ? 'bg-success/60' : 'bg-border'}`}
-            aria-hidden
-          />
-        )}
+        {/* On to the next step: coloured once this one is done. */}
+        {line(state === 'done', 'right', last)}
       </div>
       <div className={`min-w-0 ${state === 'upcoming' ? 'opacity-60 focus-within:opacity-100 hover:opacity-100' : ''}`}>
-        <p className={`text-xs font-medium mb-1.5 ${state === 'current' ? 'text-primary' : 'text-text-main'}`}>{title}</p>
+        <p className={`text-xs font-medium mb-1.5 text-center ${state === 'current' ? 'text-primary' : 'text-text-main'}`}>{title}</p>
         {children}
       </div>
     </li>

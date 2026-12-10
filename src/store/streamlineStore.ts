@@ -385,7 +385,6 @@ interface StreamlineState {
   error: string | null
   clearError: () => void
   load: () => Promise<void>
-  addClient: (name: string) => Promise<void>
   renameClient: (id: string, name: string) => Promise<void>
   /** Saves part of a batch, making the batch first if this is its first entry. */
   updateBatch: (clientId: string, month: string, half: 1 | 2, patch: BatchPatch) => Promise<void>
@@ -480,15 +479,6 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
         planVideos: (pv.data ?? []).map(toPlanVideo),
         loaded: true,
       })
-    },
-
-    addClient: async (name) => {
-      name = name.trim()
-      if (!name) return
-      const position = Math.max(0, ...get().clients.map((c) => c.position)) + 1
-      const { data, error } = await supabase.from('streamline_clients').insert({ name, position }).select('*').single()
-      if (error || !data) return fail('could not add the client', error?.message ?? 'no row')
-      set((s) => ({ clients: [...s.clients, toClient(data)] }))
     },
 
     renameClient: async (id, name) => {
