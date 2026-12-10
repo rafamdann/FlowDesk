@@ -4,7 +4,7 @@ import {
   addDays, addMonths, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns'
 import {
-  Ban, CalendarDays, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Pencil, Undo2, X, Workflow,
+  Ban, CalendarDays, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, MessageSquare, Pencil, Undo2, X, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
@@ -30,59 +30,59 @@ const normaliseUrl = (raw: string) => {
 type StepState = 'done' | 'current' | 'upcoming'
 
 /**
- * The streamline process: every client, one under the other, two batches a
- * month for the two months on screen. A batch is a card of four panels, one
- * per step, worked left to right: the recording date (set and approved), the
- * content plan, the recording/editing plan, then the videos and their
- * approval. Admins only.
+ * The streamline process: a tab per client, and under it every batch of that
+ * client in date order, from its earliest up to next month, scrolled rather
+ * than paged. A batch is a card of four steps worked left to right: the
+ * recording date (set and approved), the content plan, the recording/editing
+ * plan, then the videos and their approval. Admins only.
  */
 export function StreamlineProcess() {
-  const { t, dateLocale } = useT()
+  const { t } = useT()
   const { clients, loaded, error, load, clearError } = useStreamlineStore()
+  const batches = useStreamlineStore((s) => s.batches)
 
   useEffect(() => {
     if (!loaded) load()
   }, [loaded, load])
 
-  // The first of the two months on screen: this month, until stepped.
-  const [start, setStart] = useState(() => startOfMonth(new Date()))
-  const months = [start, addMonths(start, 1)]
-  const isNow = monthKey(start) === monthKey(new Date())
+  // The client open, kept between visits.
+  const [clientId, setClientId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('flowdesk:streamlineClient')
+    } catch {
+      return null
+    }
+  })
+  const client = clients.find((c) => c.id === clientId) ?? clients[0]
+  useEffect(() => {
+    if (!client) return
+    try {
+      localStorage.setItem('flowdesk:streamlineClient', client.id)
+    } catch {
+      // Not kept; nothing else changes.
+    }
+  }, [client])
+
+  // From the client's earliest batch (or this month) up to next month.
+  const thisMonth = startOfMonth(new Date())
+  const earliest = batches
+    .filter((b) => b.clientId === client?.id)
+    .reduce((min, b) => (b.month < min ? b.month : min), monthKey(thisMonth))
+  const months: Date[] = []
+  for (let m = parseISO(earliest); m <= addMonths(thisMonth, 1); m = addMonths(m, 1)) months.push(m)
 
   // A missing table reads as a setup step, not as a broken page.
   const notRun = !!error && /does not exist|schema cache|relation/i.test(error)
 
   return (
     <div className="animate-fade-in max-w-[1500px]">
-      <header className="flex flex-wrap items-center gap-3 mb-6">
+      <header className="flex items-center gap-3 mb-5">
         <div className="w-10 h-10 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0">
           <Workflow size={20} />
         </div>
         <div className="min-w-0">
           <h1 className="text-text-main font-semibold text-xl">{t('sl_title')}</h1>
           <p className="text-text-muted text-sm">{t('sl_subtitle')}</p>
-        </div>
-        {/* The two months on screen, for every client at once. */}
-        <div className="ml-auto flex items-center gap-2">
-          {!isNow && (
-            <button
-              onClick={() => setStart(startOfMonth(new Date()))}
-              className="px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-medium text-text-muted hover:text-text-main"
-            >
-              {t('sl_today')}
-            </button>
-          )}
-          <div className="flex items-center rounded-lg border border-border bg-surface">
-            <button onClick={() => setStart((s) => addMonths(s, -1))} className="p-2 text-text-muted hover:text-text-main" title={t('sl_prev')}>
-              <ChevronLeft size={15} />
-            </button>
-            <span className="px-2 text-sm font-medium text-text-main capitalize min-w-[150px] text-center">
-              {format(months[0], 'MMM yyyy', dateLocale)} – {format(months[1], 'MMM yyyy', dateLocale)}
-            </span>
-            <button onClick={() => setStart((s) => addMonths(s, 1))} className="p-2 text-text-muted hover:text-text-main" title={t('sl_next')}>
-              <ChevronRight size={15} />
-            </button>
-          </div>
         </div>
       </header>
 
@@ -95,15 +95,25 @@ export function StreamlineProcess() {
         </div>
       )}
 
-      {!loaded ? null : clients.length === 0 ? (
+      {/* One tab per client. The clients are fixed: no adding from here. */}
+      <div className="border-b border-border flex items-end mb-5 overflow-x-auto">
+        {clients.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => setClientId(c.id)}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px whitespace-nowrap transition-colors ${
+              client?.id === c.id ? 'border-primary text-primary' : 'border-transparent text-text-muted hover:text-text-main'
+            }`}
+          >
+            {c.name}
+          </button>
+        ))}
+      </div>
+
+      {!loaded ? null : !client ? (
         <p className="text-text-muted text-sm py-8 text-center">{t('sl_noClients')}</p>
       ) : (
-        // Every client, one under the other: scrolled, not switched between.
-        <div className="space-y-10">
-          {clients.map((c) => (
-            <ClientSection key={c.id} client={c} months={months} />
-          ))}
-        </div>
+        <ClientSection key={client.id} client={client} months={months} />
       )}
     </div>
   )
@@ -119,7 +129,8 @@ function ClientSection({ client, months }: { client: StreamlineClient; months: D
 
   return (
     <section>
-      <div className="group flex items-center gap-2 mb-3 pb-2 border-b border-border">
+      {/* The client's name is the tab; renaming it is a small action here. */}
+      <div className="flex justify-end -mt-2 mb-2 min-h-[28px]">
         {renaming ? (
           <form
             className="flex items-center gap-1"
@@ -137,19 +148,16 @@ function ClientSection({ client, months }: { client: StreamlineClient; months: D
             </button>
           </form>
         ) : (
-          <>
-            <h2 className="text-lg font-semibold text-text-main">{client.name}</h2>
-            <button
-              onClick={() => {
-                setName(client.name)
-                setRenaming(true)
-              }}
-              className="p-1 rounded text-text-subtle opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-text-main hover:bg-surface-2 transition-opacity"
-              title={t('sl_rename')}
-            >
-              <Pencil size={12} />
-            </button>
-          </>
+          <button
+            onClick={() => {
+              setName(client.name)
+              setRenaming(true)
+            }}
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-text-subtle hover:text-text-main hover:bg-surface-2"
+          >
+            <Pencil size={11} />
+            {t('sl_rename')}
+          </button>
         )}
       </div>
       {/* In date order: a month's first half, then its second, then the next month. */}
@@ -226,36 +234,45 @@ function BatchFlow({
     {
       title: t('sl_step_date'),
       body: (
-        <div className="space-y-2">
-          <DateField
-            value={batch?.recordingDate ?? null}
-            month={month}
-            // A new date is a new date to approve.
-            onChange={(d) => save({ recordingDate: d, recordingApprovedAt: null, recordingApprovedBy: null })}
-          />
-          {batch?.recordingApprovedAt ? (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-success-bg text-xs">
-              <span className="flex items-center gap-1 text-success font-medium">
-                <Check size={12} />
-                {t('sl_approvedOn').replace('{date}', format(parseISO(batch.recordingApprovedAt), 'd MMM', dateLocale))}
-              </span>
-              <button
-                onClick={() => save({ recordingApprovedAt: null, recordingApprovedBy: null })}
-                className="text-text-subtle hover:text-text-main underline-offset-2 hover:underline"
-              >
-                {t('sl_undo')}
-              </button>
+        <div className="space-y-1.5">
+          <div className="flex items-stretch gap-1.5">
+            <div className="flex-1 min-w-0">
+              <DateField
+                value={batch?.recordingDate ?? null}
+                month={month}
+                approved={!!batch?.recordingApprovedAt}
+                // A new date is a new date to approve.
+                onChange={(d) => save({ recordingDate: d, recordingApprovedAt: null, recordingApprovedBy: null })}
+              />
             </div>
-          ) : (
+            {/* Approve: the tick beside the date. Approved, it is green; clicked again, it undoes. */}
             <button
               disabled={!batch?.recordingDate}
-              onClick={() => save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })}
-              className={primaryBtn}
-              title={batch?.recordingDate ? undefined : t('sl_setDateFirst')}
+              onClick={() =>
+                batch?.recordingApprovedAt
+                  ? save({ recordingApprovedAt: null, recordingApprovedBy: null })
+                  : save({ recordingApprovedAt: new Date().toISOString(), recordingApprovedBy: me })
+              }
+              className={`w-9 flex-shrink-0 flex items-center justify-center rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                batch?.recordingApprovedAt
+                  ? 'bg-success border-success text-white hover:bg-success/80'
+                  : 'border-primary/50 text-primary bg-surface hover:bg-primary hover:text-white'
+              }`}
+              title={
+                !batch?.recordingDate
+                  ? t('sl_setDateFirst')
+                  : batch?.recordingApprovedAt
+                    ? t('sl_undoApproval')
+                    : t('sl_approveDate')
+              }
             >
-              <Check size={13} />
-              {t('sl_approveDate')}
+              <Check size={15} strokeWidth={2.5} />
             </button>
+          </div>
+          {batch?.recordingApprovedAt && (
+            <p className="text-center text-[11px] font-medium text-success">
+              {t('sl_approvedOn').replace('{date}', format(parseISO(batch.recordingApprovedAt), 'd MMM', dateLocale))}
+            </p>
           )}
         </div>
       ),
@@ -265,18 +282,12 @@ function BatchFlow({
       body: (
         <div className="space-y-2">
           {plan?.pdfPath ? (
-            <button
-              onClick={async () => {
-                const url = await pdfUrl(plan.pdfPath!)
-                if (url) window.open(url, '_blank', 'noopener')
-              }}
-              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-success-bg text-xs text-success font-medium hover:underline"
-            >
-              <Download size={13} />
+            <p className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-success-bg text-xs text-success font-medium">
+              <Check size={13} />
               {t('cp_pdfReady')}
-            </button>
+            </p>
           ) : (
-            <p className="px-2.5 py-2 rounded-lg bg-surface-2 text-xs text-text-muted">
+            <p className="px-2.5 py-2 rounded-lg bg-surface-2 text-xs text-text-muted text-center">
               {plan && planVideos.length > 0
                 ? t('cp_approvedCount').replace('{n}', String(planApproved)).replace('{total}', String(planVideos.length))
                 : t('cp_noPlan')}
@@ -287,6 +298,18 @@ function BatchFlow({
             <FileText size={13} />
             {t('cp_openBuilder')}
           </button>
+          {plan?.pdfPath && (
+            <button
+              onClick={async () => {
+                const url = await pdfUrl(plan.pdfPath!)
+                if (url) window.open(url, '_blank', 'noopener')
+              }}
+              className={secondaryBtn}
+            >
+              <Download size={13} />
+              {t('cp_openPdf')}
+            </button>
+          )}
           {/* Plans linked before the builder existed stay reachable. */}
           {batch?.contentPlanUrl && (
             <div>
@@ -332,36 +355,37 @@ function BatchFlow({
             <p className="text-xs text-text-subtle">{t('sl_videosFromPlan')}</p>
           ) : (
             <div>
-              {/* Each video is its number and title; clicking it opens everything else. */}
+              {/* Each video's state is its row's colour; clicking it opens everything else. */}
               <ol
-                className="grid grid-flow-col grid-cols-2 gap-x-3 gap-y-0.5"
+                className="grid grid-flow-col grid-cols-2 gap-x-2 gap-y-1"
                 style={{ gridTemplateRows: `repeat(${rows}, auto)` }}
               >
-                {videos.map((v, i) => (
-                  <li key={v.id} className="min-w-0">
-                    <button
-                      onClick={() => setOpenVideo(v.id)}
-                      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-left transition-colors ${
-                        v.rejectedAt ? 'bg-danger-bg hover:bg-danger-bg/70' : 'hover:bg-surface-2'
-                      }`}
-                      title={v.title}
-                    >
-                      <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
-                      <span
-                        className={`flex-1 min-w-0 truncate ${
-                          v.rejectedAt
-                            ? 'text-danger'
-                            : v.internalApprovedAt && v.externalApprovedAt
-                              ? 'text-success font-medium'
-                              : 'text-text-main'
-                        }`}
+                {videos.map((v, i) => {
+                  const state = videoState(v)
+                  return (
+                    <li key={v.id} className="min-w-0">
+                      <button
+                        onClick={() => setOpenVideo(v.id)}
+                        className={`w-full flex items-center gap-2 pl-2 pr-2 py-1.5 rounded-md border-l-[3px] text-xs text-left transition-colors ${VIDEO_STATE_ROW[state]}`}
+                        title={`${v.title} · ${t(VIDEO_STATE_LABEL[state])}`}
                       >
-                        {v.title}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                        <span className="text-text-subtle tabular-nums w-4 text-right flex-shrink-0">{i + 1}.</span>
+                        <span className={`flex-1 min-w-0 truncate ${VIDEO_STATE_TEXT[state]}`}>{v.title}</span>
+                        <NotesMark videoId={v.id} />
+                      </button>
+                    </li>
+                  )
+                })}
               </ol>
+              {/* What the colours mean. */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[10px] text-text-muted">
+                {(['internal', 'client', 'rejected'] as const).map((k) => (
+                  <span key={k} className="flex items-center gap-1">
+                    <span className={`w-2 h-2 rounded-sm ${VIDEO_STATE_DOT[k]}`} />
+                    {t(VIDEO_STATE_LABEL[k])}
+                  </span>
+                ))}
+              </div>
               <UnmatchedFiles sync={batch?.driveSync ?? null} videos={videos} onAssign={(id, link) => setVideoUrl(id, link)} />
             </div>
           )}
@@ -403,10 +427,10 @@ function BatchFlow({
           </span>
         </div>
       </div>
-      {/* Four panels: the date narrow, the two plans the same width, the
-          videos widest. On a narrow window the row scrolls sideways rather
-          than squeezing them. */}
-      <div className="grid grid-cols-[minmax(190px,0.85fr)_minmax(220px,1fr)_minmax(220px,1fr)_minmax(420px,2.3fr)] gap-3 overflow-x-auto">
+      {/* Four columns: the date narrow, the two plans the same width, the
+          videos widest. They shrink to fit the page (never a sideways
+          scrollbar) and fall into two rows on a narrow window. */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2.2fr)] gap-3 xl:gap-0">
         {steps.map((step, i) => (
           <StepPanel key={i} n={i + 1} state={stateOf(i)} title={step.title}>
             {step.body}
@@ -425,14 +449,57 @@ function BatchFlow({
   )
 }
 
+type VideoState = 'none' | 'internal' | 'client' | 'rejected'
+
+/** Where a video stands: rejected, approved by the client (and inside), approved inside only, or not yet. */
+const videoState = (v: StreamlineVideo): VideoState =>
+  v.rejectedAt ? 'rejected' : v.externalApprovedAt ? 'client' : v.internalApprovedAt ? 'internal' : 'none'
+
+const VIDEO_STATE_ROW: Record<VideoState, string> = {
+  none: 'border-l-border hover:bg-surface-2',
+  internal: 'border-l-warning bg-warning-bg/60 hover:bg-warning-bg',
+  client: 'border-l-success bg-success-bg hover:bg-success-bg/70',
+  rejected: 'border-l-danger bg-danger-bg hover:bg-danger-bg/70',
+}
+const VIDEO_STATE_TEXT: Record<VideoState, string> = {
+  none: 'text-text-main',
+  internal: 'text-text-main',
+  client: 'text-success font-medium',
+  rejected: 'text-danger',
+}
+const VIDEO_STATE_DOT: Record<Exclude<VideoState, 'none'>, string> = {
+  internal: 'bg-warning',
+  client: 'bg-success',
+  rejected: 'bg-danger',
+}
+const VIDEO_STATE_LABEL: Record<VideoState, TranslationKey> = {
+  none: 'sl_stateNone',
+  internal: 'sl_stateInternal',
+  client: 'sl_stateClient',
+  rejected: 'sl_rejected',
+}
+
+/** A video's editing notes, when it has any: a small mark with the count. */
+function NotesMark({ videoId }: { videoId: string }) {
+  const { t } = useT()
+  const count = useStreamlineStore((s) => s.feedback.filter((f) => f.videoId === videoId).length)
+  if (!count) return null
+  return (
+    <span className="flex items-center gap-0.5 text-[10px] text-text-muted flex-shrink-0" title={t('sl_feedback')}>
+      <MessageSquare size={11} />
+      {count}
+    </span>
+  )
+}
+
 /** One step of a batch: its number (a tick once done), its title, and what it needs. */
 function StepPanel({
   n, state, title, children,
 }: { n: number; state: StepState; title: string; children: React.ReactNode }) {
   return (
     <div
-      className={`min-w-0 flex flex-col rounded-lg border p-3 ${
-        state === 'current' ? 'border-primary/40 bg-primary-light/40' : 'border-border bg-bg/60'
+      className={`min-w-0 flex flex-col rounded-lg p-3 xl:rounded-none xl:px-4 xl:border-l xl:border-border xl:first:border-l-0 ${
+        state === 'current' ? 'bg-primary-light/40 xl:rounded-lg xl:border-l-transparent' : 'bg-bg/50 xl:bg-transparent'
       }`}
     >
       <div className="flex items-center gap-2 mb-2.5">
@@ -465,8 +532,8 @@ function StepPanel({
  * browser's. Monday first; every day is a working day, so none is greyed.
  */
 function DateField({
-  value, month, onChange,
-}: { value: string | null; month: string; onChange: (date: string | null) => void }) {
+  value, month, approved, onChange,
+}: { value: string | null; month: string; approved?: boolean; onChange: (date: string | null) => void }) {
   const { t, dateLocale } = useT()
   const selected = value ? parseISO(value) : null
   // With no date yet, the calendar opens on the batch's own month.
@@ -532,12 +599,12 @@ function DateField({
         ref={button}
         type="button"
         onClick={toggle}
-        className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border bg-surface text-xs text-left transition-colors ${
-          open ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:border-primary/40'
-        }`}
+        className={`w-full h-full flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs transition-colors ${
+          approved ? 'justify-center bg-success-bg border-success/40 text-success' : 'bg-surface text-left'
+        } ${open ? 'border-primary ring-2 ring-primary/20' : approved ? '' : 'border-border hover:border-primary/40'}`}
       >
-        <CalendarDays size={14} className={selected ? 'text-primary' : 'text-text-subtle'} />
-        <span className={`truncate ${selected ? 'text-text-main font-medium capitalize' : 'text-text-subtle'}`}>
+        {!approved && <CalendarDays size={14} className={selected ? 'text-primary' : 'text-text-subtle'} />}
+        <span className={`truncate ${selected ? `font-medium capitalize ${approved ? 'text-success' : 'text-text-main'}` : 'text-text-subtle'}`}>
           {selected ? format(selected, 'EEE, d MMM yyyy', dateLocale) : t('sl_chooseDate')}
         </span>
       </button>
