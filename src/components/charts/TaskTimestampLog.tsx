@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { CompletionLog, Task, Category, Employee } from '../../types'
 import { Badge } from '../shared/Badge'
 import { formatTimestamp } from '../../utils/taskScheduler'
@@ -20,6 +20,13 @@ interface Props {
 
 export function TaskTimestampLog({ completionLogs, tasks, categories, employees, employeeId, maxItems = 50, fadeAfterHours }: Props) {
   const { t } = useT()
+  // The time, kept fresh, so an entry fades on its own once it passes the mark.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (fadeAfterHours === undefined) return
+    const id = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(id)
+  }, [fadeAfterHours])
   const filtered = employeeId
     ? completionLogs.filter(l => l.employeeId === employeeId)
     : completionLogs
@@ -41,7 +48,7 @@ export function TaskTimestampLog({ completionLogs, tasks, categories, employees,
         if (!task) return null
         const stale =
           fadeAfterHours !== undefined &&
-          Date.now() - new Date(log.completedAt).getTime() > fadeAfterHours * 3_600_000
+          now - new Date(log.completedAt).getTime() > fadeAfterHours * 3_600_000
 
         return (
           <div
