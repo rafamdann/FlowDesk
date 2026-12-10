@@ -118,7 +118,19 @@ export interface StreamlineBatch {
   recordingApprovedBy: string | null
   contentPlanUrl: string | null
   editPlanUrl: string | null
+  /** The Google Drive folder with the batch's finished videos. */
   driveUrl: string | null
+  driveSync: DriveSync | null
+}
+
+/** The last listing of the batch's Drive folder, as the content-plan function saved it. */
+export interface DriveSync {
+  status: 'ok' | 'empty' | 'bad_link' | 'no_key' | 'not_shared' | 'failed'
+  at: string
+  message?: string
+  files?: { id: string; name: string; link: string }[]
+  /** Video number → file id. */
+  matched?: Record<string, string>
 }
 
 export interface StreamlineVideo {
@@ -206,6 +218,7 @@ const toBatch = (r: any): StreamlineBatch => ({
   contentPlanUrl: r.content_plan_url,
   editPlanUrl: r.edit_plan_url,
   driveUrl: r.drive_url,
+  driveSync: r.drive_sync ?? null,
 })
 const toVideo = (r: any): StreamlineVideo => ({
   id: r.id,
@@ -372,6 +385,8 @@ interface StreamlineState {
   /** Saves part of a batch, making the batch first if this is its first entry. */
   updateBatch: (clientId: string, month: string, half: 1 | 2, patch: BatchPatch) => Promise<void>
   setVideoUrl: (id: string, url: string | null) => Promise<void>
+  /** Lists the batch's Drive folder and gives each video the link of its file. */
+  syncDrive: (batchId: string) => Promise<void>
   /** Reads a batch's list again: the database fills it from the content plan. */
   reloadVideos: (batchId: string) => Promise<void>
   setApproval: (videoId: string, kind: 'internal' | 'external', approved: boolean) => Promise<void>
@@ -502,6 +517,28 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
       if (error) {
         set({ videos: prev })
         fail('could not save the link', error.message)
+      }
+    },
+
+    syncDrive: async (batchId) => {
+      set((s) => ({ busy: { ...s.busy, [batchId]: 'drive' } }))
+      try {
+        const { data, error } = await supabase.functions.invoke('content-plan', { body: { action: 'drive', batchId } })
+        if (error) return fail('could not read the Drive folder', await functionError(error))
+        if (data?.batch) {
+          const b = toBatch(data.batch)
+          set((s) => ({ batches: s.batches.map((x) => (x.id === b.id ? b : x)) }))
+        }
+        if (Array.isArray(data?.videos)) {
+          const rows = (data.videos as unknown[]).map(toVideo)
+          set((s) => ({ videos: [...s.videos.filter((v) => v.batchId !== batchId), ...rows] }))
+        }
+      } finally {
+        set((s) => {
+          const busy = { ...s.busy }
+          delete busy[batchId]
+          return { busy }
+        })
       }
     },
 

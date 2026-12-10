@@ -8,8 +8,9 @@ import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
 import { useEmployeeStore } from '../../store/employeeStore'
 import {
-  useStreamlineStore, type StreamlineClient, type StreamlineVideo,
+  useStreamlineStore, type DriveSync, type StreamlineClient, type StreamlineVideo,
 } from '../../store/streamlineStore'
+import type { TranslationKey } from '../../i18n/translations'
 
 const inputCls =
   'w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -247,7 +248,8 @@ function BatchFlow({
   )
   const allVideos = useStreamlineStore((s) => s.videos)
   const videos = batch ? allVideos.filter((v) => v.batchId === batch.id).sort((a, b) => a.position - b.position) : []
-  const { updateBatch, setApproval, setVideoUrl, pdfUrl } = useStreamlineStore()
+  const { updateBatch, setApproval, setVideoUrl, syncDrive, pdfUrl } = useStreamlineStore()
+  const driveBusy = useStreamlineStore((s) => (batch ? !!s.busy[batch.id] : false))
   const plan = useStreamlineStore((s) => (batch ? s.plans.find((p) => p.batchId === batch.id) : undefined))
   const allPlanVideos = useStreamlineStore((s) => s.planVideos)
   const planVideos = plan ? allPlanVideos.filter((v) => v.planId === plan.id) : []
@@ -359,6 +361,29 @@ function BatchFlow({
       title: t('sl_step_videos'),
       body: (
         <div className="space-y-2">
+          {/* One folder from the videographer fills every video's link. */}
+          <div>
+            <LinkField
+              value={batch?.driveUrl ?? null}
+              placeholder={t('sl_driveFolder')}
+              onSave={async (url) => {
+                await save({ driveUrl: url })
+                const id = useStreamlineStore.getState().batches.find(
+                  (b) => b.clientId === client.id && b.month === month && b.half === half,
+                )?.id
+                if (url && id) await syncDrive(id)
+              }}
+            />
+            {batch?.driveUrl && (
+              <DriveStatus
+                sync={batch.driveSync}
+                busy={driveBusy}
+                linked={videos.filter((v) => v.url).length}
+                total={videos.length}
+                onSync={() => syncDrive(batch.id)}
+              />
+            )}
+          </div>
           {videos.length === 0 ? (
             <p className="text-xs text-text-subtle">{t('sl_videosFromPlan')}</p>
           ) : (
@@ -407,6 +432,7 @@ function BatchFlow({
                   </li>
                 ))}
               </ol>
+              <UnmatchedFiles sync={batch?.driveSync ?? null} videos={videos} onAssign={(id, link) => setVideoUrl(id, link)} />
             </div>
           )}
         </div>
@@ -482,6 +508,82 @@ function Step({
         {children}
       </div>
     </li>
+  )
+}
+
+/** What the Drive folder gave: how many videos it linked, or why it could not. */
+function DriveStatus({
+  sync, busy, linked, total, onSync,
+}: { sync: DriveSync | null; busy: boolean; linked: number; total: number; onSync: () => void }) {
+  const { t } = useT()
+  if (busy) return <p className="mt-1 text-[11px] text-text-muted">{t('sl_driveReading')}</p>
+  const again = (
+    <button onClick={onSync} className="ml-1.5 underline underline-offset-2 hover:no-underline">
+      {t('sl_driveSyncAgain')}
+    </button>
+  )
+  if (!sync) return <p className="mt-1 text-[11px] text-text-muted">{again}</p>
+  if (sync.status === 'ok') {
+    return (
+      <p className="mt-1 text-[11px] text-text-muted">
+        {t('sl_driveLinked').replace('{n}', String(linked)).replace('{total}', String(total))}
+        {again}
+      </p>
+    )
+  }
+  const key: TranslationKey =
+    sync.status === 'no_key'
+      ? 'sl_driveNoKey'
+      : sync.status === 'not_shared'
+        ? 'sl_driveNotShared'
+        : sync.status === 'bad_link'
+          ? 'sl_driveBadLink'
+          : sync.status === 'empty'
+            ? 'sl_driveEmpty'
+            : 'sl_driveFailed'
+  return (
+    <p className="mt-1 px-2 py-1 rounded-md bg-warning-bg text-warning text-[11px]">
+      {t(key)}
+      {sync.status === 'failed' && sync.message ? ` (${sync.message})` : ''}
+      {again}
+    </p>
+  )
+}
+
+/** Files in the folder that no video took, each with a way to give it to one. */
+function UnmatchedFiles({
+  sync, videos, onAssign,
+}: { sync: DriveSync | null; videos: StreamlineVideo[]; onAssign: (videoId: string, link: string) => void }) {
+  const { t } = useT()
+  if (!sync || sync.status !== 'ok' || !sync.files?.length) return null
+  const used = new Set(videos.map((v) => v.url).filter(Boolean))
+  const left = sync.files.filter((f) => !used.has(f.link))
+  if (!left.length) return null
+  return (
+    <div className="mt-1.5 px-2 py-1.5 rounded-md bg-surface-2">
+      <p className="text-[10px] font-medium text-text-muted mb-1">{t('sl_driveUnmatched')}</p>
+      <ul className="space-y-1">
+        {left.map((f) => (
+          <li key={f.id} className="flex items-center gap-1.5 text-[11px]">
+            <a href={f.link} target="_blank" rel="noreferrer" className="flex-1 min-w-0 truncate text-primary hover:underline" title={f.name}>
+              {f.name}
+            </a>
+            <select
+              value=""
+              onChange={(e) => e.target.value && onAssign(e.target.value, f.link)}
+              className="w-28 flex-shrink-0 px-1 py-0.5 rounded border border-border bg-bg text-[11px] text-text-main"
+            >
+              <option value="">{t('sl_driveAssign')}</option>
+              {videos.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.position}. {v.title}
+                </option>
+              ))}
+            </select>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

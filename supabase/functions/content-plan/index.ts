@@ -10,9 +10,11 @@
 //   summary  { planId }         page 1: the summary paragraph and the needs table.
 //   lookup   { videoId }        fetch the reel's cover, account and likes through
 //                               Apify; the cover is copied into our storage.
+//   drive    { batchId }        list the batch's Google Drive folder and give
+//                               each video the link of its file.
 //
-// APIFY_TOKEN and OPENAI_API_KEY are read here and never leave the server:
-// the token goes to Apify in a header, and no response carries it.
+// APIFY_TOKEN, GOOGLE_API_KEY and OPENAI_API_KEY are read here and never leave
+// the server: no response carries them.
 //
 // See supabase/migrations/20261210040000_streamline_content_plans.sql.
 
@@ -141,6 +143,7 @@ Deno.serve(async (req) => {
   try {
     // The lookup needs Apify, not OpenAI.
     if (body.action === 'lookup') return json(await lookup(db, body.videoId))
+    if (body.action === 'drive') return json(await driveFolder(db, body.batchId))
 
     const apiKey = Deno.env.get('OPENAI_API_KEY')
     if (!apiKey) return json({ error: 'OPENAI_API_KEY is not set on this project.' }, 503)
@@ -663,6 +666,169 @@ async function lookup(db: SupabaseClient, videoId: string) {
     updated_at: at,
   })
   return { video: saved, frame: { path: tmpPath, url: signed?.signedUrl ?? null } }
+}
+
+// ---------------------------------------------------------------------------
+// Drive folder: one link for the batch, a link for every video
+// ---------------------------------------------------------------------------
+
+/** The folder's id from any of the shapes Drive shares it in. */
+function driveFolderId(link: string): string | null {
+  const m =
+    link.match(/\/folders\/([A-Za-z0-9_-]{10,})/) ??
+    link.match(/[?&]id=([A-Za-z0-9_-]{10,})/) ??
+    link.trim().match(/^([A-Za-z0-9_-]{25,})$/)
+  return m ? m[1] : null
+}
+
+/** Lower case, no accents, no file extension, words only. */
+function plainWords(s: string): string[] {
+  return s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{2,4}$/, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+}
+
+/** The video number a file name starts with: "1 - Onde.mp4", "01_onde", "Vídeo 3", "V4". */
+function leadingNumber(name: string): number | null {
+  const words = plainWords(name)
+  if (!words.length) return null
+  let i = 0
+  if (/^(v|vid|video|clip|reel)$/.test(words[0]) && words[1] && /^\d{1,2}$/.test(words[1])) i = 1
+  else if (/^v\d{1,2}$/.test(words[0])) return Number(words[0].slice(1))
+  const m = words[i].match(/^0*(\d{1,2})$/)
+  return m ? Number(m[1]) : null
+}
+
+/** How alike a file name is to a title: shared words over all words (0 to 1). */
+function likeness(name: string, title: string): number {
+  const skip = new Set(['o', 'a', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'no', 'na', 'um', 'uma', 'final', 'edit', 'editado', 'v', 'video', 'mp4', 'mov'])
+  const a = new Set(plainWords(name).filter((w) => !skip.has(w) && !/^\d+$/.test(w)))
+  const b = new Set(plainWords(title).filter((w) => !skip.has(w) && !/^\d+$/.test(w)))
+  if (!a.size || !b.size) return 0
+  let shared = 0
+  for (const w of a) if (b.has(w)) shared++
+  return (2 * shared) / (a.size + b.size)
+}
+
+interface DriveFile {
+  id: string
+  name: string
+  link: string
+}
+
+/**
+ * Which file goes to which video: a file named with a video's number first,
+ * then, for what is left, the file closest to the title (at least half its
+ * words in common). One file per video, one video per file.
+ */
+function matchFiles(files: DriveFile[], videos: { position: number; title: string }[]): Map<number, DriveFile> {
+  const out = new Map<number, DriveFile>()
+  const used = new Set<string>()
+  const positions = new Set(videos.map((v) => v.position))
+  for (const f of [...files].sort((x, y) => x.name.localeCompare(y.name))) {
+    const n = leadingNumber(f.name)
+    if (n != null && positions.has(n) && !out.has(n)) {
+      out.set(n, f)
+      used.add(f.id)
+    }
+  }
+  const pairs: { position: number; file: DriveFile; score: number }[] = []
+  for (const v of videos) {
+    if (out.has(v.position) || /^v[ií]deo \d+$/i.test(v.title.trim())) continue
+    for (const f of files) {
+      if (used.has(f.id)) continue
+      const score = likeness(f.name, v.title)
+      if (score >= 0.5) pairs.push({ position: v.position, file: f, score })
+    }
+  }
+  pairs.sort((x, y) => y.score - x.score)
+  for (const p of pairs) {
+    if (out.has(p.position) || used.has(p.file.id)) continue
+    out.set(p.position, p.file)
+    used.add(p.file.id)
+  }
+  return out
+}
+
+async function driveFolder(db: SupabaseClient, batchId: string) {
+  const batch = await must<Row>(db.from('streamline_batches').select('*').eq('id', batchId).single(), 'the batch')
+  const at = new Date().toISOString()
+  const done = async (sync: Row) => {
+    const { data, error } = await db.from('streamline_batches').update({ drive_sync: sync, updated_at: at }).eq('id', batchId).select('*').single()
+    if (error || !data) throw new Error(`Could not save the folder: ${error?.message ?? 'no row'}`)
+    const { data: videos } = await db.from('streamline_videos').select('*').eq('batch_id', batchId).order('position')
+    return { batch: data, videos: videos ?? [] }
+  }
+
+  const folderId = driveFolderId(batch.drive_url ?? '')
+  if (!folderId) return done({ status: 'bad_link', at })
+  const key = Deno.env.get('GOOGLE_API_KEY')
+  if (!key) return done({ status: 'no_key', at })
+
+  // Every file in the folder, a page at a time. Only works for folders shared
+  // as "Anyone with the link"; Google answers 404 for any other.
+  const files: (DriveFile & { mimeType: string })[] = []
+  let pageToken = ''
+  do {
+    const params = new URLSearchParams({
+      q: `'${folderId}' in parents and trashed = false`,
+      fields: 'nextPageToken, files(id, name, mimeType, webViewLink)',
+      pageSize: '200',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+      key,
+    })
+    if (pageToken) params.set('pageToken', pageToken)
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`)
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      const reason = body?.error?.errors?.[0]?.reason ?? body?.error?.status ?? ''
+      const status = res.status === 404 || reason === 'notFound' ? 'not_shared' : 'failed'
+      return done({ status, at, message: String(body?.error?.message ?? res.statusText).slice(0, 200) })
+    }
+    const page = await res.json()
+    for (const f of page.files ?? []) {
+      files.push({
+        id: f.id,
+        name: f.name,
+        mimeType: f.mimeType ?? '',
+        link: f.webViewLink ?? `https://drive.google.com/file/d/${f.id}/view`,
+      })
+    }
+    pageToken = page.nextPageToken ?? ''
+  } while (pageToken && files.length < 1000)
+
+  // The videos; anything else in the folder (a cover, a note) only if there are no videos.
+  const isVideo = (f: { mimeType: string; name: string }) =>
+    f.mimeType.startsWith('video/') || /\.(mp4|mov|m4v|avi|mkv|webm)$/i.test(f.name)
+  const pool = files.some(isVideo) ? files.filter(isVideo) : files.filter((f) => f.mimeType !== 'application/vnd.google-apps.folder')
+
+  const { data: videoRows } = await db.from('streamline_videos').select('*').eq('batch_id', batchId).order('position')
+  const videos = (videoRows ?? []) as Row[]
+  const matched = matchFiles(pool, videos.map((v) => ({ position: v.position, title: v.title ?? '' })))
+
+  // A link typed in by hand stays; one this folder put there before is updated.
+  const previous = new Set<string>(((batch.drive_sync?.files ?? []) as Row[]).map((f) => f.link))
+  for (const v of videos) {
+    const file = matched.get(v.position)
+    if (!file || v.url === file.link) continue
+    if (v.url && !previous.has(v.url)) continue
+    const { error } = await db.from('streamline_videos').update({ url: file.link }).eq('id', v.id)
+    if (error) throw new Error(`Could not save video ${v.position}'s link: ${error.message}`)
+  }
+
+  return done({
+    status: pool.length ? 'ok' : 'empty',
+    at,
+    files: pool.map((f) => ({ id: f.id, name: f.name, link: f.link })),
+    matched: Object.fromEntries([...matched].map(([n, f]) => [n, f.id])),
+  })
 }
 
 // ---------------------------------------------------------------------------
