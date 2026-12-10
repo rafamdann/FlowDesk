@@ -123,44 +123,9 @@ export function StreamlineProcess() {
 // ─── One client: its name, then its batches in date order ──────────────────
 
 function ClientSection({ client, months }: { client: StreamlineClient; months: Date[] }) {
-  const { t, dateLocale } = useT()
-  const renameClient = useStreamlineStore((s) => s.renameClient)
-  const [renaming, setRenaming] = useState(false)
-  const [name, setName] = useState('')
-
+  const { dateLocale } = useT()
   return (
     <section>
-      {/* The client's name is the tab; renaming it is a small action here. */}
-      <div className="flex justify-end -mt-2 mb-2 min-h-[28px]">
-        {renaming ? (
-          <form
-            className="flex items-center gap-1"
-            onSubmit={(e) => {
-              e.preventDefault()
-              renameClient(client.id, name).then(() => setRenaming(false))
-            }}
-          >
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className={`${inputCls} w-64 text-sm`} />
-            <button type="submit" className="p-1.5 rounded-md text-primary hover:bg-primary-light" title={t('ui_save')}>
-              <Check size={14} />
-            </button>
-            <button type="button" onClick={() => setRenaming(false)} className="p-1.5 rounded-md text-text-subtle hover:bg-surface-2" title={t('ui_cancel')}>
-              <X size={14} />
-            </button>
-          </form>
-        ) : (
-          <button
-            onClick={() => {
-              setName(client.name)
-              setRenaming(true)
-            }}
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-text-subtle hover:text-text-main hover:bg-surface-2"
-          >
-            <Pencil size={11} />
-            {t('sl_rename')}
-          </button>
-        )}
-      </div>
       {/* In date order: a month's first half, then its second, then the next month. */}
       <div className="space-y-3">
         {months.flatMap((m) =>
@@ -249,11 +214,14 @@ function BatchFlow({
           ))}
           {batch?.recordingDate && batch.recordingApprovedAt ? (
             // Approved: one line, with the pencil to change it to a new date.
-            <div className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
-              <Check size={13} className="flex-shrink-0" />
-              <span className="truncate">
-                {t('sl_approvedDate').replace('{date}', format(parseISO(batch.recordingDate), 'd MMM yyyy', dateLocale))}
+            // Two lines, so the full date always shows, however narrow the column.
+            <div className="flex flex-col items-center gap-0.5 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
+              <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                <Check size={12} strokeWidth={2.5} />
+                {t('sl_markApproved')}
               </span>
+              <span className="flex flex-wrap items-center justify-center gap-x-1 text-xs font-semibold text-emerald-900 capitalize">
+                {format(parseISO(batch.recordingDate), 'EEE, d MMM yyyy', dateLocale)}
               <DateField
                 asPencil
                 value={batch.recordingDate}
@@ -272,6 +240,7 @@ function BatchFlow({
                   })
                 }}
               />
+              </span>
             </div>
           ) : (
             <>
@@ -300,10 +269,19 @@ function BatchFlow({
       body: (
         <div className="space-y-2">
           {plan?.pdfPath ? (
-            <p className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-success-bg text-xs text-success font-medium">
-              <Check size={13} />
-              {t('cp_pdfReady')}
-            </p>
+            <button
+              onClick={async () => {
+                const file = plan.pdfPath!.split('/').pop() ?? 'plano.pdf'
+                const url = await pdfUrl(plan.pdfPath!, file)
+                if (url) window.location.assign(url)
+              }}
+              className="w-full flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
+              title={t('cp_download')}
+            >
+              <Check size={13} className="flex-shrink-0" />
+              <span className="flex-1 text-left">{t('cp_pdfReady')}</span>
+              <Download size={14} className="flex-shrink-0" />
+            </button>
           ) : (
             <p className="px-2.5 py-2 rounded-lg bg-surface-2 text-xs text-text-muted text-center">
               {plan && planVideos.length > 0
@@ -316,18 +294,6 @@ function BatchFlow({
             <FileText size={13} />
             {t('cp_openBuilder')}
           </button>
-          {plan?.pdfPath && (
-            <button
-              onClick={async () => {
-                const url = await pdfUrl(plan.pdfPath!)
-                if (url) window.open(url, '_blank', 'noopener')
-              }}
-              className={secondaryBtn}
-            >
-              <Download size={13} />
-              {t('cp_openPdf')}
-            </button>
-          )}
           {/* Plans linked before the builder existed stay reachable. */}
           {batch?.contentPlanUrl && (
             <div>
@@ -629,7 +595,7 @@ function DateField({
         } ${open ? 'border-primary ring-2 ring-primary/20' : approved ? '' : 'border-border hover:border-primary/40'}`}
       >
         {!approved && <CalendarDays size={14} className={selected ? 'text-primary' : 'text-text-subtle'} />}
-        <span className={`truncate ${selected ? `font-medium capitalize ${approved ? 'text-success' : 'text-text-main'}` : 'text-text-subtle'}`}>
+        <span className={`min-w-0 break-words ${selected ? `font-medium capitalize ${approved ? 'text-success' : 'text-text-main'}` : 'text-text-subtle'}`}>
           {selected ? format(selected, 'EEE, d MMM yyyy', dateLocale) : t('sl_chooseDate')}
         </span>
       </button>
