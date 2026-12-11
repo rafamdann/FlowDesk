@@ -4,7 +4,7 @@ import {
   addDays, addMonths, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns'
 import {
-  AlertTriangle, Ban, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Loader2,
+  AlertTriangle, Ban, CalendarClock, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Loader2,
   MessageSquare, Pencil, Send, Undo2, X, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
@@ -80,14 +80,29 @@ export function StreamlineProcess() {
 
   return (
     <div className="animate-fade-in max-w-[1500px]">
-      <header className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0">
-          <Workflow size={20} />
+      {/* One slim row, as on the Social page: the title and a small client selector. The clients are fixed:
+          no adding from here. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-4">
+        <div className="w-9 h-9 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0" title={t('sl_subtitle')}>
+          <Workflow size={18} />
         </div>
-        <div className="min-w-0">
-          <h1 className="text-text-main font-semibold text-xl">{t('sl_title')}</h1>
-          <p className="text-text-muted text-sm">{t('sl_subtitle')}</p>
-        </div>
+        <h1 className="text-text-main font-semibold text-lg">{t('sl_title')}</h1>
+        {clients.length > 0 && (
+          <div className="relative">
+            <select
+              value={client?.id ?? ''}
+              onChange={(e) => setClientId(e.target.value)}
+              className="h-9 pl-3 pr-8 rounded-lg border border-border bg-surface text-sm font-medium text-text-main appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/30"
+            >
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-subtle pointer-events-none" />
+          </div>
+        )}
       </header>
 
       {error && (
@@ -98,22 +113,6 @@ export function StreamlineProcess() {
           </button>
         </div>
       )}
-
-      {/* One tab per client. The clients are fixed: no adding from here. */}
-      {/* No scrolling here: four tabs fit, and on a narrow window they wrap. */}
-      <div className="border-b border-border flex flex-wrap items-end mb-5">
-        {clients.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setClientId(c.id)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px whitespace-nowrap transition-colors ${
-              client?.id === c.id ? 'border-primary text-primary' : 'border-transparent text-text-muted hover:text-text-main'
-            }`}
-          >
-            {c.name}
-          </button>
-        ))}
-      </div>
 
       {!loaded ? null : !client ? (
         <p className="text-text-muted text-sm py-8 text-center">{t('sl_noClients')}</p>
