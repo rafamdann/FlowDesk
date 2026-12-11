@@ -5,7 +5,7 @@ import {
   ListTodo, Users, FolderOpen,
   CheckSquare, Wrench, BookOpen, MessageCircle, MessageSquare, StickyNote, Sparkles,
   LogOut, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings,
-  LayoutGrid, Pencil, Workflow,
+  LayoutGrid, Pencil, Share2, Workflow,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useProjectStore, homeProject } from '../../store/projectStore'
@@ -60,7 +60,10 @@ export function Sidebar() {
       : []),
     // Admins only: it spans every client.
     ...(isAdmin
-      ? [{ key: 'streamline' as const, to: '/admin/streamline', label: t('nav_streamline'), icon: <Workflow size={18} /> }]
+      ? [
+          { key: 'streamline' as const, to: '/admin/streamline', label: t('nav_streamline'), icon: <Workflow size={18} /> },
+          { key: 'social' as const, to: '/admin/social', label: t('nav_social'), icon: <Share2 size={18} /> },
+        ]
       : [
           { key: 'tasks' as const, to: '/employee/tasks', label: t('nav_myTasks'), icon: <CheckSquare size={18} /> },
           { key: 'workLog' as const, to: '/employee/work-log', label: t('nav_workLog'), icon: <NotebookPen size={18} /> },

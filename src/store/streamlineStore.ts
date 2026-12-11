@@ -20,6 +20,10 @@ export interface StreamlineClient {
   defaultTime: string | null
   defaultLocation: string | null
   defaultVideographer: string | null
+  /** The client's brand in Innoweb Social; null until linked in the Social tab. */
+  socialBrandId: string | null
+  /** The accounts its videos go to; null: every connected account that takes video. */
+  socialAccountIds: string[] | null
 }
 
 export interface NeedItem {
@@ -149,6 +153,32 @@ export interface StreamlineVideo {
   internalApprovedBy: string | null
   externalApprovedAt: string | null
   externalApprovedBy: string | null
+  /** Its post in Innoweb Social, made when the client approves it. */
+  socialPostId: string | null
+  socialStatus: SocialStatus | null
+  socialScheduledAt: string | null
+  /** The published post's link. */
+  socialUrl: string | null
+  /** Why it failed, in Innoweb Social's words. */
+  socialError: string | null
+}
+
+export type SocialStatus = 'draft' | 'scheduled' | 'published' | 'partial' | 'failed' | 'cancelled'
+
+/** An Innoweb Social brand and its accounts, to link a client to. */
+export interface SocialBrand {
+  id: string
+  name: string
+  accounts: { id: string; platform: string; name: string; handle: string | null; status: string; video: boolean }[]
+}
+
+/** Innoweb Social's editor (or calendar) open in FlowDesk's pop-up. */
+export interface SocialEditor {
+  videoId: string | null
+  /** The one-time link; null while the draft is being made. */
+  url: string | null
+  /** What went wrong making it, said in the pop-up. */
+  error: string | null
 }
 
 export interface RecordingHistoryEntry {
@@ -186,6 +216,8 @@ const toClient = (r: any): StreamlineClient => ({
   defaultTime: r.default_time ?? null,
   defaultLocation: r.default_location ?? null,
   defaultVideographer: r.default_videographer ?? null,
+  socialBrandId: r.social_brand_id ?? null,
+  socialAccountIds: r.social_account_ids ?? null,
 })
 const toPlan = (r: any): StreamlinePlan => ({
   id: r.id,
@@ -250,6 +282,11 @@ const toVideo = (r: any): StreamlineVideo => ({
   internalApprovedBy: r.internal_approved_by,
   externalApprovedAt: r.external_approved_at,
   externalApprovedBy: r.external_approved_by,
+  socialPostId: r.social_post_id ?? null,
+  socialStatus: r.social_status ?? null,
+  socialScheduledAt: r.social_scheduled_at ?? null,
+  socialUrl: r.social_url ?? null,
+  socialError: r.social_error ?? null,
 })
 const toFeedback = (r: any): StreamlineFeedback => ({
   id: r.id,
@@ -438,6 +475,27 @@ interface StreamlineState {
   /** Saves the built PDF to the batch and makes its videos the batch's list. */
   savePdf: (planId: string, pdf: Blob, fileName: string) => Promise<boolean>
   pdfUrl: (path: string, download?: string) => Promise<string | null>
+
+  // ─── Innoweb Social ───
+  /** The pop-up with Innoweb Social's editor, when open. */
+  socialEditor: SocialEditor | null
+  /** Makes (or updates) the video's draft from its content plan, then opens the editor on it. */
+  prepareSocialPost: (videoId: string) => Promise<void>
+  /** Opens the editor on the video's existing post. */
+  openSocialEditor: (videoId: string) => Promise<void>
+  closeSocialEditor: () => void
+  /** Takes a post not yet published off Innoweb Social's calendar. */
+  cancelSocialPost: (videoId: string) => Promise<void>
+  /** Reads the post's state from Innoweb Social again. */
+  refreshSocialPost: (videoId: string) => Promise<void>
+  /** Marks the video Scheduled at once, as the editor says (the webhook confirms it). */
+  markScheduled: (videoId: string, scheduledAt: string | null) => void
+  socialBrands: () => Promise<SocialBrand[] | null>
+  linkSocialBrand: (clientId: string, brandId: string | null, accountIds: string[] | null) => Promise<boolean>
+  /** The one-time link to the client's calendar in Innoweb Social. */
+  socialCalendarUrl: (clientId: string) => Promise<string | null>
+  /** Live updates of the videos (Innoweb Social's webhooks land there); returns the unsubscribe. */
+  watchVideos: () => () => void
 }
 
 export const useStreamlineStore = create<StreamlineState>()((set, get) => {
@@ -464,6 +522,30 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
     return batch.id
   }
 
+  /** Calls the social-post function; null (and the reason shown) when it fails. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const social = async (action: string, args: Record<string, unknown>, what: string): Promise<Record<string, any> | null> => {
+    const { data, error } = await supabase.functions.invoke('social-post', { body: { action, ...args } })
+    if (error) {
+      const message = (await functionError(error)).replace('The content-plan function', 'The social-post function')
+      fail(what, message)
+      return null
+    }
+    return data
+  }
+  const putVideo = (row: unknown) => {
+    if (!row) return
+    const v = toVideo(row)
+    set((s) => ({ videos: s.videos.map((x) => (x.id === v.id ? v : x)) }))
+  }
+  const setBusy = (id: string, what: string | null) =>
+    set((s) => {
+      const busy = { ...s.busy }
+      if (what) busy[id] = what
+      else delete busy[id]
+      return { busy }
+    })
+
   return {
     clients: [],
     batches: [],
@@ -475,6 +557,7 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
     busy: {},
     loaded: false,
     error: null,
+    socialEditor: null,
     clearError: () => set({ error: null }),
 
     load: async () => {
@@ -871,6 +954,103 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
         return null
       }
       return data.signedUrl
+    },
+
+    prepareSocialPost: async (videoId) => {
+      // The pop-up opens at once and says what is happening: writing the caption takes a few seconds.
+      set({ socialEditor: { videoId, url: null, error: null } })
+      setBusy(videoId, 'social')
+      try {
+        const { data, error } = await supabase.functions.invoke('social-post', { body: { action: 'draft', videoId } })
+        if (get().socialEditor?.videoId !== videoId) return // closed meanwhile
+        if (error) {
+          const message = await functionError(error)
+          set({ socialEditor: { videoId, url: null, error: message } })
+          return
+        }
+        putVideo(data?.video)
+        set({ socialEditor: { videoId, url: data?.url ?? null, error: data?.url ? null : 'Innoweb Social gave no link to its editor.' } })
+      } finally {
+        setBusy(videoId, null)
+      }
+    },
+
+    openSocialEditor: async (videoId) => {
+      set({ socialEditor: { videoId, url: null, error: null } })
+      const { data, error } = await supabase.functions.invoke('social-post', { body: { action: 'open', videoId } })
+      if (get().socialEditor?.videoId !== videoId) return
+      if (error) return set({ socialEditor: { videoId, url: null, error: await functionError(error) } })
+      set({ socialEditor: { videoId, url: data?.url ?? null, error: null } })
+    },
+
+    closeSocialEditor: () => {
+      const videoId = get().socialEditor?.videoId
+      set({ socialEditor: null })
+      // Whatever was done in the editor (saved, rescheduled), read it back.
+      if (videoId && get().videos.find((v) => v.id === videoId)?.socialPostId) get().refreshSocialPost(videoId)
+    },
+
+    cancelSocialPost: async (videoId) => {
+      setBusy(videoId, 'social')
+      try {
+        const data = await social('cancel', { videoId }, 'could not cancel the post')
+        if (data?.cancelled)
+          set((s) => ({
+            videos: s.videos.map((v) =>
+              v.id === videoId
+                ? { ...v, socialPostId: null, socialStatus: 'cancelled', socialScheduledAt: null, socialUrl: null, socialError: null }
+                : v,
+            ),
+          }))
+      } finally {
+        setBusy(videoId, null)
+      }
+    },
+
+    refreshSocialPost: async (videoId) => {
+      const data = await social('refresh', { videoId }, 'could not read the post from Innoweb Social')
+      putVideo(data?.video)
+    },
+
+    markScheduled: (videoId, scheduledAt) =>
+      set((s) => ({
+        videos: s.videos.map((v) =>
+          v.id === videoId ? { ...v, socialStatus: 'scheduled', socialScheduledAt: scheduledAt ?? v.socialScheduledAt, socialError: null } : v,
+        ),
+      })),
+
+    socialBrands: async () => {
+      const data = await social('brands', {}, 'could not read the brands from Innoweb Social')
+      return data ? ((data.brands ?? []) as SocialBrand[]) : null
+    },
+
+    linkSocialBrand: async (clientId, brandId, accountIds) => {
+      const data = await social('link', { clientId, brandId, accountIds }, 'could not link the client')
+      if (!data?.client) return false
+      set((s) => ({
+        clients: s.clients.map((c) =>
+          c.id === clientId ? { ...c, socialBrandId: data.client.social_brand_id ?? null, socialAccountIds: data.client.social_account_ids ?? null } : c,
+        ),
+      }))
+      return true
+    },
+
+    socialCalendarUrl: async (clientId) => {
+      const data = await social('calendar', { clientId }, 'could not open the calendar')
+      return data?.url ?? null
+    },
+
+    watchVideos: () => {
+      const channel = supabase
+        .channel('streamline-videos')
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'streamline_videos' }, (payload) => {
+          const row = payload.new as { id?: string }
+          if (row?.id && get().videos.some((v) => v.id === row.id)) putVideo(row)
+        })
+        .subscribe()
+      return () => {
+        supabase.removeChannel(channel)
+      }
     },
   }
 })

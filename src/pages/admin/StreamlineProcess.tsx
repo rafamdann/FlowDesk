@@ -4,7 +4,8 @@ import {
   addDays, addMonths, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns'
 import {
-  Ban, CalendarDays, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, MessageSquare, Pencil, Undo2, X, Workflow,
+  AlertTriangle, Ban, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Loader2,
+  MessageSquare, Pencil, Send, Undo2, X, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useAuthStore } from '../../store/authStore'
@@ -13,6 +14,7 @@ import {
   useStreamlineStore, type DriveSync, type StreamlineClient, type StreamlineVideo,
 } from '../../store/streamlineStore'
 import type { TranslationKey } from '../../i18n/translations'
+import { SocialEditorModal } from '../../components/streamline/SocialEditor'
 
 const inputCls =
   'w-full h-9 px-2.5 rounded-lg border border-border bg-surface text-xs text-text-main placeholder:text-text-subtle focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20'
@@ -44,6 +46,8 @@ export function StreamlineProcess() {
   useEffect(() => {
     if (!loaded) load()
   }, [loaded, load])
+  // Innoweb Social's webhooks change the videos (scheduled, published, failed): shown as they land.
+  useEffect(() => useStreamlineStore.getState().watchVideos(), [])
 
   // The client open, kept between visits.
   const [clientId, setClientId] = useState<string | null>(() => {
@@ -116,6 +120,7 @@ export function StreamlineProcess() {
       ) : (
         <ClientSection key={client.id} client={client} months={months} />
       )}
+      <SocialEditorModal />
     </div>
   )
 }
@@ -357,6 +362,7 @@ function BatchFlow({
                           {i + 1}
                         </span>
                         <span className={`flex-1 min-w-0 truncate ${VIDEO_STATE_TEXT[state]}`}>{v.title}</span>
+                        <SocialMark video={v} />
                         <NotesMark videoId={v.id} />
                       </button>
                     </li>
@@ -447,6 +453,33 @@ const VIDEO_STATE_LABEL: Record<VideoState, TranslationKey> = {
   internal: 'sl_stateInternal',
   client: 'sl_stateClient',
   rejected: 'sl_rejected',
+}
+
+/** A post's time as it is in Luanda, where the clients post, whatever this computer's clock says. */
+const luandaTime = (iso: string, lang: string) =>
+  new Intl.DateTimeFormat(lang === 'pt' ? 'pt-PT' : 'en-GB', {
+    timeZone: 'Africa/Luanda', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(new Date(iso))
+
+/** Where the video's post stands in Innoweb Social, as a small mark: drafted, scheduled, published or failed. */
+function SocialMark({ video }: { video: StreamlineVideo }) {
+  const { t, lang } = useT()
+  const s = video.socialStatus
+  if (!s || s === 'cancelled') return null
+  const at = video.socialScheduledAt ? luandaTime(video.socialScheduledAt, lang) : ''
+  const [icon, cls, label] =
+    s === 'scheduled'
+      ? [<CalendarClock size={12} />, 'text-sky-600', t('soc_scheduled').replace('{date}', at)]
+      : s === 'published' || s === 'partial'
+        ? [<Send size={12} />, 'text-emerald-700', t(s === 'published' ? 'soc_published' : 'soc_partial')]
+        : s === 'failed'
+          ? [<AlertTriangle size={12} />, 'text-red-600', t('soc_failed')]
+          : [<Pencil size={11} />, 'text-text-subtle', t('soc_draft')]
+  return (
+    <span className={`flex items-center flex-shrink-0 ${cls}`} title={`${t('soc_title')}: ${label}`}>
+      {icon}
+    </span>
+  )
 }
 
 /** A video's open editing notes, when it has any: a small mark with the count. */
@@ -816,7 +849,11 @@ function VideoDialog({
   video, number, reference, onClose,
 }: { video: StreamlineVideo; number: number; reference: string | null; onClose: () => void }) {
   const { t, dateLocale } = useT()
-  const { setApproval, addFeedback, setRejected, setVideoUrl, setNoteResolved } = useStreamlineStore()
+  const { setApproval, addFeedback, setRejected, setVideoUrl, setNoteResolved, prepareSocialPost } = useStreamlineStore()
+  const client = useStreamlineStore((s) => {
+    const batch = s.batches.find((b) => b.id === video.batchId)
+    return s.clients.find((c) => c.id === batch?.clientId)
+  })
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
   const [editingLink, setEditingLink] = useState(false)
@@ -843,7 +880,17 @@ function VideoDialog({
     const doneLabel = kind === 'internal' ? t('sl_internalApproved') : t('sl_clientApproved')
     return (
       <button
-        onClick={() => setApproval(video.id, kind, !at)}
+        onClick={async () => {
+          await setApproval(video.id, kind, !at)
+          // The client's approval makes the post: written from the content plan, then Innoweb Social's editor
+          // opens on it for a person to check and schedule. Never again once it is scheduled or out.
+          const ready = useStreamlineStore.getState().videos.find((v) => v.id === video.id)
+          if (
+            kind === 'external' && !at && ready?.externalApprovedAt && client?.socialBrandId && ready.url &&
+            !['scheduled', 'published', 'partial'].includes(ready.socialStatus ?? '')
+          )
+            prepareSocialPost(video.id)
+        }}
         className={`flex-1 flex flex-col items-center justify-center px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
           at
             ? kind === 'internal'
@@ -994,6 +1041,8 @@ function VideoDialog({
           </div>
         )}
 
+        <SocialSection video={video} clientName={client?.name ?? ''} linked={!!client?.socialBrandId} />
+
         <h4 className="text-text-main text-sm font-medium mb-2">{t('sl_feedback')}</h4>
         <div className="flex-1 min-h-0 overflow-y-auto space-y-2 mb-3">
           {feedback.length === 0 ? (
@@ -1068,3 +1117,92 @@ function VideoDialog({
   )
 }
 
+// ─── The video's post in Innoweb Social ───────────────────────────────────────────────
+
+function SocialSection({ video, clientName, linked }: { video: StreamlineVideo; clientName: string; linked: boolean }) {
+  const { t, lang } = useT()
+  const { prepareSocialPost, openSocialEditor, cancelSocialPost } = useStreamlineStore()
+  const busy = useStreamlineStore((s) => s.busy[video.id] === 'social')
+  const s = video.socialStatus === 'cancelled' ? null : video.socialStatus
+
+  const btn = 'h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-medium border transition-colors'
+  let body: React.ReactNode
+  if (!linked) {
+    body = <p className="text-xs text-text-subtle">{t('soc_notLinked').replace('{client}', clientName)}</p>
+  } else if (!s && !video.externalApprovedAt) {
+    body = <p className="text-xs text-text-subtle">{t('soc_afterClient')}</p>
+  } else if (!s) {
+    body = (
+      <button onClick={() => prepareSocialPost(video.id)} disabled={busy || !video.url} className={`${btn} w-full border-primary bg-primary text-white hover:bg-primary-dark disabled:opacity-50`}>
+        {busy ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+        {t('soc_prepare')}
+      </button>
+    )
+  } else {
+    const at = video.socialScheduledAt ? `${luandaTime(video.socialScheduledAt, lang)} (Luanda)` : ''
+    const live = s === 'published' || s === 'partial'
+    const tone =
+      s === 'scheduled'
+        ? 'bg-sky-50 border-sky-200 text-sky-800'
+        : live
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          : s === 'failed'
+            ? 'bg-red-50 border-red-200 text-red-700'
+            : 'bg-surface-2 border-border text-text-muted'
+    const label =
+      s === 'scheduled'
+        ? t('soc_scheduled').replace('{date}', at)
+        : s === 'published'
+          ? t('soc_published')
+          : s === 'partial'
+            ? t('soc_partial')
+            : s === 'failed'
+              ? t('soc_failed')
+              : t('soc_draft')
+    body = (
+      <div className="space-y-2">
+        <div className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-xs ${tone}`}>
+          {s === 'scheduled' ? <CalendarClock size={13} className="mt-px flex-shrink-0" /> : live ? <Send size={13} className="mt-px flex-shrink-0" /> : s === 'failed' ? <AlertTriangle size={13} className="mt-px flex-shrink-0" /> : <Pencil size={12} className="mt-px flex-shrink-0" />}
+          <span className="flex-1 min-w-0">
+            <span className="font-medium">{label}</span>
+            {video.socialError && (s === 'failed' || s === 'partial') && <span className="block mt-0.5 whitespace-pre-wrap">{video.socialError}</span>}
+          </span>
+        </div>
+        <div className="flex gap-2">
+          {live ? (
+            video.socialUrl && (
+              <a href={video.socialUrl} target="_blank" rel="noreferrer" className={`${btn} flex-1 border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700`}>
+                <ExternalLink size={13} />
+                {t('soc_viewPost')}
+              </a>
+            )
+          ) : (
+            <>
+              <button onClick={() => openSocialEditor(video.id)} disabled={busy} className={`${btn} flex-1 border-primary bg-primary text-white hover:bg-primary-dark disabled:opacity-50`}>
+                <Pencil size={12} />
+                {t('soc_openEditor')}
+              </button>
+              <button
+                onClick={() => {
+                  if (window.confirm(t('soc_takeOffConfirm'))) cancelSocialPost(video.id)
+                }}
+                disabled={busy}
+                className={`${btn} border-border text-text-muted hover:border-danger/50 hover:text-danger disabled:opacity-50`}
+              >
+                {busy ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />}
+                {t('soc_takeOff')}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="mb-4">
+      <h4 className="text-text-main text-sm font-medium mb-2">{t('soc_post')}</h4>
+      {body}
+    </div>
+  )
+}

@@ -32,6 +32,7 @@ import { ProjectCalendar } from './pages/admin/project/ProjectCalendar'
 import { ProjectNotes } from './pages/admin/project/ProjectNotes'
 import { ProjectTeamLayout } from './pages/admin/project/ProjectTeamLayout'
 import { StreamlineProcess } from './pages/admin/StreamlineProcess'
+import { SocialCalendar } from './pages/admin/SocialCalendar'
 import { ContentPlanBuilder } from './pages/admin/ContentPlanBuilder'
 import { MyTasks } from './pages/employee/MyTasks'
 import { Toolbox } from './pages/employee/Toolbox'
@@ -219,6 +220,8 @@ export default function App() {
             {/* The agency's process per client: admins only, across projects. */}
             <Route path="streamline" element={<StreamlineProcess />} />
             <Route path="streamline/plan/:clientId/:month/:half" element={<ContentPlanBuilder />} />
+            {/* Each client's posts in Innoweb Social: admins only. */}
+            <Route path="social" element={<SocialCalendar />} />
             <Route path="projects/:projectId" element={<ProjectLayout />}>
               <Route index element={<Navigate to="employees" replace />} />
               {/* The project's details page is gone; old links land on the team. */}
