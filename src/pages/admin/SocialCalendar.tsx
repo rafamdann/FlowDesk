@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Pencil, RotateCw, Share2, X } from 'lucide-react'
+import { ChevronDown, Loader2, Pencil, RotateCw, Share2, X } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useStreamlineStore, type SocialBrand, type StreamlineClient } from '../../store/streamlineStore'
 import { SocialEditorModal } from '../../components/streamline/SocialEditor'
@@ -25,9 +25,23 @@ export function SocialCalendar() {
   }, [loaded, load])
   useEffect(() => useStreamlineStore.getState().watchVideos(), [])
 
-  // Chosen under the Social tab in the sidebar; the same client as on the Streamline page.
-  const clientId = useStreamlineStore((s) => s.selectedClientId)
+  // The same client as on the Streamline page, kept between visits.
+  const [clientId, setClientId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('flowdesk:streamlineClient')
+    } catch {
+      return null
+    }
+  })
   const client = clients.find((c) => c.id === clientId) ?? clients[0]
+  useEffect(() => {
+    if (!client) return
+    try {
+      localStorage.setItem('flowdesk:streamlineClient', client.id)
+    } catch {
+      // Not kept; nothing else changes.
+    }
+  }, [client])
 
   // Innoweb Social's brands, read once, to link the clients to.
   const [brands, setBrands] = useState<SocialBrand[] | null>(null)
@@ -47,12 +61,28 @@ export function SocialCalendar() {
 
   return (
     <div className="animate-fade-in">
-      {/* One slim row: the client (chosen in the sidebar), its brand, reload. The calendar gets the rest of the screen. */}
+      {/* One slim row: the client chosen here, its brand, reload. The calendar gets the rest of the screen. */}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
         <div className="w-9 h-9 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0" title={t('soc_subtitle')}>
           <Share2 size={18} />
         </div>
-        <h1 className="text-text-main font-semibold text-lg truncate">{client?.name ?? t('nav_social')}</h1>
+        <h1 className="text-text-main font-semibold text-lg">{t('nav_social')}</h1>
+        {clients.length > 0 && (
+          <div className="relative">
+            <select
+              value={client?.id ?? ''}
+              onChange={(e) => setClientId(e.target.value)}
+              className="h-9 pl-3 pr-8 rounded-lg border border-border bg-surface text-sm font-medium text-text-main appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/30"
+            >
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-subtle pointer-events-none" />
+          </div>
+        )}
         {loaded && client && !editing && (
           <BrandSummary key={client.id} client={client} brands={brands} onChange={() => setEditingFor(client.id)} />
         )}

@@ -11,7 +11,6 @@ import { useAuthStore } from '../../store/authStore'
 import { useProjectStore, homeProject } from '../../store/projectStore'
 import { useChatStore } from '../../store/chatStore'
 import { useSidebarStore, ALL_KEYS, type SidebarKey, type SidebarLayout } from '../../store/sidebarStore'
-import { useStreamlineStore } from '../../store/streamlineStore'
 import { useT } from '../../i18n/useT'
 import { Avatar } from './Avatar'
 import { NotificationBell } from './NotificationBell'
@@ -152,59 +151,15 @@ export function Sidebar() {
   const renderDraggable = (item: NavItem, list: ListName, mini: boolean) => {
     const marked = dropAt && dragging !== item.key && dropAt.list === list && dropAt.key === item.key
     return (
-      <React.Fragment key={item.key}>
-        <div {...dragProps(item, list)} className={`relative ${dragging === item.key ? 'opacity-40' : ''}`}>
-          {marked && (
-            <span
-              className={`pointer-events-none absolute left-1 right-1 h-0.5 rounded-full bg-primary ${
-                dropAt.after ? '-bottom-px' : '-top-px'
-              }`}
-            />
-          )}
-          {renderNavItem(item, mini)}
-        </div>
-        {item.key === 'social' && location.pathname.startsWith('/admin/social') && renderSocialClients(mini)}
-      </React.Fragment>
-    )
-  }
-
-  // On the Social page, its clients right under its tab: pick one to see its calendar. Collapsed to the rail,
-  // their initials, with the name as a tooltip.
-  const socialClients = useStreamlineStore((s) => s.clients)
-  const socialSelected = useStreamlineStore((s) => s.selectedClientId)
-  const selectSocialClient = useStreamlineStore((s) => s.selectClient)
-  const renderSocialClients = (mini: boolean) => {
-    if (!socialClients.length) return null
-    const current = socialClients.find((c) => c.id === socialSelected)?.id ?? socialClients[0].id
-    const initials = (name: string) =>
-      name
-        .replace(/[^\p{L}\s]/gu, '')
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((w) => w[0].toUpperCase())
-        .join('')
-    return (
-      <div className={mini ? 'rounded-lg bg-surface-2/70 py-0.5 space-y-0.5 my-0.5' : 'ml-4 pl-2 border-l border-border space-y-0.5 my-0.5'}>
-        {socialClients.map((c) => {
-          const on = c.id === current
-          return (
-            <button
-              key={c.id}
-              onClick={() => {
-                selectSocialClient(c.id)
-                setMobileOpen(false)
-              }}
-              title={mini ? c.name : undefined}
-              aria-current={on ? 'true' : undefined}
-              className={`w-full flex items-center rounded-lg transition-colors ${
-                mini ? 'justify-center h-8 text-[11px] font-semibold' : 'px-3 py-1.5 text-[13px] text-left'
-              } ${on ? 'bg-primary-light text-primary font-medium' : 'text-text-muted hover:bg-surface-2 hover:text-text-main'}`}
-            >
-              {mini ? initials(c.name) : <span className="truncate">{c.name}</span>}
-            </button>
-          )
-        })}
+      <div key={item.key} {...dragProps(item, list)} className={`relative ${dragging === item.key ? 'opacity-40' : ''}`}>
+        {marked && (
+          <span
+            className={`pointer-events-none absolute left-1 right-1 h-0.5 rounded-full bg-primary ${
+              dropAt.after ? '-bottom-px' : '-top-px'
+            }`}
+          />
+        )}
+        {renderNavItem(item, mini)}
       </div>
     )
   }
