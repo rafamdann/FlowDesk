@@ -189,9 +189,12 @@ async function draft(db: SupabaseClient, social: (m: string, p: string, b?: unkn
   const { data: batch } = await db.from('streamline_batches').select('*').eq('id', video.batch_id).single()
   if (!batch) throw new Failure('No such batch.', 404)
   const { data: client } = await db.from('streamline_clients').select('*').eq('id', batch.client_id).single()
-  if (!client?.social_brand_id)
-    throw new Failure(`${client?.name ?? 'This client'} is not linked to an Innoweb Social brand yet: link it in the Social tab.`)
-  if (!video.url) throw new Failure('Add the link to the finished video first (the Drive folder fills it in).')
+  // Everything missing, said at once.
+  const missing = [
+    !client?.social_brand_id && `${client?.name ?? 'This client'} is not linked to an Innoweb Social brand yet: choose its brand in the Social tab.`,
+    !video.url && `Video ${video.position} has no link to the finished video yet: paste it in the video window, or add the batch's Drive folder.`,
+  ].filter(Boolean)
+  if (missing.length) throw new Failure(missing.join('\n'))
 
   // What the video is, from the content plan: the same number in the batch's plan.
   const { data: plan } = await db.from('streamline_plans').select('id').eq('batch_id', batch.id).maybeSingle()

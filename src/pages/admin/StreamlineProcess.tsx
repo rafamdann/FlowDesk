@@ -883,10 +883,11 @@ function VideoDialog({
         onClick={async () => {
           await setApproval(video.id, kind, !at)
           // The client's approval makes the post: written from the content plan, then Innoweb Social's editor
-          // opens on it for a person to check and schedule. Never again once it is scheduled or out.
+          // opens on it for a person to check and schedule. Never again once it is scheduled or out. When it
+          // cannot be made (client not linked, no video link yet), the pop-up says why instead of nothing.
           const ready = useStreamlineStore.getState().videos.find((v) => v.id === video.id)
           if (
-            kind === 'external' && !at && ready?.externalApprovedAt && client?.socialBrandId && ready.url &&
+            kind === 'external' && !at && ready?.externalApprovedAt &&
             !['scheduled', 'published', 'partial'].includes(ready.socialStatus ?? '')
           )
             prepareSocialPost(video.id)
