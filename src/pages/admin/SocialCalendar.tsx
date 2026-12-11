@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Pencil, RotateCw, Share2, X } from 'lucide-react'
+import { ChevronDown, Loader2, Pencil, RotateCw, Share2, X } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useStreamlineStore, type SocialBrand, type StreamlineClient } from '../../store/streamlineStore'
 import { SocialEditorModal } from '../../components/streamline/SocialEditor'
@@ -53,20 +53,52 @@ export function SocialCalendar() {
     }
   }, [])
 
+  // Changing the brand's link, or not linked yet: the panel to choose it shows under the top row.
+  const [editingFor, setEditingFor] = useState<string | null>(null)
+  const editing = !!client && (editingFor === client.id || !client.socialBrandId)
+  // Each reload is a fresh frame with a fresh link.
+  const [round, setRound] = useState(0)
+
   return (
-    <div className="animate-fade-in max-w-[1500px]">
-      <header className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0">
-          <Share2 size={20} />
+    <div className="animate-fade-in">
+      {/* One slim row: the client chosen here, its brand, reload. The calendar gets the rest of the screen. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
+        <div className="w-9 h-9 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0" title={t('soc_subtitle')}>
+          <Share2 size={18} />
         </div>
-        <div className="min-w-0">
-          <h1 className="text-text-main font-semibold text-xl">{t('nav_social')}</h1>
-          <p className="text-text-muted text-sm">{t('soc_subtitle')}</p>
-        </div>
+        <h1 className="text-text-main font-semibold text-lg">{t('nav_social')}</h1>
+        {clients.length > 0 && (
+          <div className="relative">
+            <select
+              value={client?.id ?? ''}
+              onChange={(e) => setClientId(e.target.value)}
+              className="h-9 pl-3 pr-8 rounded-lg border border-border bg-surface text-sm font-medium text-text-main appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/30"
+            >
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-subtle pointer-events-none" />
+          </div>
+        )}
+        {loaded && client && !editing && (
+          <BrandSummary key={client.id} client={client} brands={brands} onChange={() => setEditingFor(client.id)} />
+        )}
+        {client?.socialBrandId && !editing && (
+          <button
+            onClick={() => setRound((r) => r + 1)}
+            className="ml-auto h-9 flex items-center gap-1.5 px-3 rounded-lg text-xs text-text-muted hover:text-text-main hover:bg-surface-2"
+          >
+            <RotateCw size={13} />
+            {t('soc_reload')}
+          </button>
+        )}
       </header>
 
       {error && (
-        <div className="mb-4 flex items-start gap-2 px-3 py-2 rounded-lg bg-danger/10 text-danger text-xs">
+        <div className="mb-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-danger/10 text-danger text-xs">
           <span className="flex-1">{error}</span>
           <button onClick={clearError} className="p-0.5" title={t('ui_close')}>
             <X size={12} />
@@ -74,25 +106,11 @@ export function SocialCalendar() {
         </div>
       )}
 
-      <div className="border-b border-border flex flex-wrap items-end mb-5">
-        {clients.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setClientId(c.id)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px whitespace-nowrap transition-colors ${
-              client?.id === c.id ? 'border-primary text-primary' : 'border-transparent text-text-muted hover:text-text-main'
-            }`}
-          >
-            {c.name}
-          </button>
-        ))}
-      </div>
-
       {loaded && client && (
         <div key={client.id}>
-          <BrandLink client={client} brands={brands} />
+          {editing && <BrandLink client={client} brands={brands} onDone={() => setEditingFor(null)} />}
           {client.socialBrandId ? (
-            <Calendar client={client} />
+            <Calendar key={`${client.socialBrandId}-${round}`} clientId={client.id} onRetry={() => setRound((r) => r + 1)} />
           ) : (
             <p className="text-text-muted text-sm py-10 text-center">{t('soc_linkFirst')}</p>
           )}
@@ -103,42 +121,43 @@ export function SocialCalendar() {
   )
 }
 
+const accountName = (a: SocialBrand['accounts'][number]) =>
+  `${PLATFORM[a.platform] ?? a.platform} · ${a.handle ? (a.handle.startsWith('@') ? a.handle : `@${a.handle}`) : a.name}`
+
+/** The client's brand and where its videos go, in a line, with Change. */
+function BrandSummary({ client, brands, onChange }: { client: StreamlineClient; brands: SocialBrand[] | null; onChange: () => void }) {
+  const { t } = useT()
+  const brand = brands?.find((b) => b.id === client.socialBrandId)
+  const videoAccounts = brand?.accounts.filter((a) => a.video) ?? []
+  const chosen = client.socialAccountIds?.length
+    ? videoAccounts.filter((a) => client.socialAccountIds!.includes(a.id)).map(accountName).join(', ')
+    : t('soc_everyAccount')
+  return (
+    <div className="min-w-0 flex items-center gap-1.5 text-xs text-text-muted">
+      <span className="truncate" title={`${t('soc_postTo')}: ${chosen}`}>
+        <span className="font-medium text-text-main">{brand?.name ?? (brands ? '—' : '…')}</span>
+        <span className="text-text-subtle"> · {chosen}</span>
+      </span>
+      <button onClick={onChange} className="flex-shrink-0 p-1 rounded text-text-subtle hover:text-text-main" title={t('soc_change')}>
+        <Pencil size={11} />
+      </button>
+    </div>
+  )
+}
+
 /** Which Innoweb Social brand the client is, and which of its accounts its videos go to. */
-function BrandLink({ client, brands }: { client: StreamlineClient; brands: SocialBrand[] | null }) {
+function BrandLink({ client, brands, onDone }: { client: StreamlineClient; brands: SocialBrand[] | null; onDone: () => void }) {
   const { t } = useT()
   const linkSocialBrand = useStreamlineStore((s) => s.linkSocialBrand)
-  const [editing, setEditing] = useState(!client.socialBrandId)
   const [brandId, setBrandId] = useState(client.socialBrandId ?? '')
   const [accountIds, setAccountIds] = useState<string[]>(client.socialAccountIds ?? [])
   const [saving, setSaving] = useState(false)
 
-  const brand = brands?.find((b) => b.id === (editing ? brandId : client.socialBrandId))
+  const brand = brands?.find((b) => b.id === brandId)
   const videoAccounts = brand?.accounts.filter((a) => a.video) ?? []
-  const accountName = (a: SocialBrand['accounts'][number]) =>
-    `${PLATFORM[a.platform] ?? a.platform} · ${a.handle ? (a.handle.startsWith('@') ? a.handle : `@${a.handle}`) : a.name}`
-
-  if (!editing) {
-    const chosen = client.socialAccountIds?.length
-      ? videoAccounts.filter((a) => client.socialAccountIds!.includes(a.id)).map(accountName).join(', ')
-      : t('soc_everyAccount')
-    return (
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
-        <span>
-          {t('soc_brand')}: <span className="font-medium text-text-main">{brand?.name ?? (brands ? '—' : '…')}</span>
-        </span>
-        <span className="min-w-0">
-          {t('soc_postTo')}: <span className="text-text-main">{chosen}</span>
-        </span>
-        <button onClick={() => setEditing(true)} className="flex items-center gap-1 text-text-subtle hover:text-text-main">
-          <Pencil size={11} />
-          {t('soc_change')}
-        </button>
-      </div>
-    )
-  }
 
   return (
-    <div className="mb-5 p-4 rounded-xl border border-border bg-surface space-y-3">
+    <div className="mb-3 p-4 rounded-xl border border-border bg-surface space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <label className="block">
           <span className="block text-[11px] font-medium text-text-muted mb-1">{t('soc_brand')}</span>
@@ -161,7 +180,7 @@ function BrandLink({ client, brands }: { client: StreamlineClient; brands: Socia
         </label>
         <div className="flex gap-2 ml-auto">
           {client.socialBrandId && (
-            <button onClick={() => setEditing(false)} className="h-9 px-3 rounded-lg border border-border text-xs text-text-muted hover:text-text-main">
+            <button onClick={onDone} className="h-9 px-3 rounded-lg border border-border text-xs text-text-muted hover:text-text-main">
               {t('ui_cancel')}
             </button>
           )}
@@ -171,7 +190,7 @@ function BrandLink({ client, brands }: { client: StreamlineClient; brands: Socia
               setSaving(true)
               const ok = await linkSocialBrand(client.id, brandId || null, brandId && accountIds.length ? accountIds : null)
               setSaving(false)
-              if (ok && brandId) setEditing(false)
+              if (ok && brandId) onDone()
             }}
             className="h-9 px-4 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark disabled:opacity-50 flex items-center gap-1.5"
           >
@@ -211,29 +230,7 @@ function BrandLink({ client, brands }: { client: StreamlineClient; brands: Socia
 }
 
 /** Innoweb Social's calendar for the client's brand, opened with a one-time link. */
-function Calendar({ client }: { client: StreamlineClient }) {
-  const { t } = useT()
-  // Each reload is a fresh frame with a fresh link.
-  const [round, setRound] = useState(0)
-  const reload = () => setRound((r) => r + 1)
-  return (
-    <div className="rounded-xl border border-border bg-surface overflow-hidden">
-      <div className="flex items-center h-10 px-3 border-b border-border">
-        <span className="text-xs font-medium text-text-muted">{t('soc_title')}</span>
-        <button
-          onClick={reload}
-          className="ml-auto flex items-center gap-1 px-2 py-1 rounded-md text-xs text-text-subtle hover:text-text-main hover:bg-surface-2"
-        >
-          <RotateCw size={12} />
-          {t('soc_reload')}
-        </button>
-      </div>
-      <CalendarFrame key={`${client.socialBrandId}-${round}`} clientId={client.id} onRetry={reload} />
-    </div>
-  )
-}
-
-function CalendarFrame({ clientId, onRetry }: { clientId: string; onRetry: () => void }) {
+function Calendar({ clientId, onRetry }: { clientId: string; onRetry: () => void }) {
   const { t } = useT()
   const { socialCalendarUrl, markScheduled } = useStreamlineStore()
   const [url, setUrl] = useState<string | null>(null)
@@ -258,11 +255,12 @@ function CalendarFrame({ clientId, onRetry }: { clientId: string; onRetry: () =>
     if (m.type === 'saved' && m.externalId) useStreamlineStore.getState().refreshVideoByPost(m.externalId)
   })
 
-  const box = 'h-[calc(100vh-280px)] min-h-[560px]'
+  // The rest of the screen, under the one top row.
+  const box = 'h-[calc(100vh-96px)] min-h-[520px] rounded-xl border border-border overflow-hidden'
   if (url)
-    return <iframe ref={frame} src={url} title={t('soc_title')} allow="clipboard-write" className={`block w-full border-0 bg-white ${box}`} />
+    return <iframe ref={frame} src={url} title={t('soc_title')} allow="clipboard-write" className={`block w-full bg-white ${box}`} />
   return (
-    <div className={`${box} flex items-center justify-center gap-2 text-sm text-text-muted`}>
+    <div className={`${box} bg-surface flex items-center justify-center gap-2 text-sm text-text-muted`}>
       {failed ? (
         <button onClick={onRetry} className="h-9 px-4 rounded-lg border border-border text-xs hover:text-text-main">
           {t('soc_tryAgain')}

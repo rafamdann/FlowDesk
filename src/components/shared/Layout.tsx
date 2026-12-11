@@ -14,9 +14,10 @@ export function Layout() {
   const isChat = location.pathname.endsWith('/chat')
   // The calendar sizes itself to end at the bottom of the window, so it wants
   // the same margin under it as beside it, not a long list's extra room.
-  // Its own page, or the calendar tab of somebody's profile.
+  // Its own page, the calendar tab of somebody's profile, or the Social tab's calendar.
   const isCalendar =
     location.pathname.endsWith('/calendar') ||
+    location.pathname.endsWith('/admin/social') ||
     new URLSearchParams(location.search).get('tab') === 'calendar' ||
     new URLSearchParams(location.search).get('period') === 'calendar'
 
