@@ -474,7 +474,7 @@ function SocialMark({ video }: { video: StreamlineVideo }) {
         ? [<Send size={12} />, 'text-emerald-700', t(s === 'published' ? 'soc_published' : 'soc_partial')]
         : s === 'failed'
           ? [<AlertTriangle size={12} />, 'text-red-600', t('soc_failed')]
-          : [<Pencil size={11} />, 'text-text-subtle', t('soc_draft')]
+          : [<Pencil size={11} />, 'text-text-subtle', at ? t('soc_draftFor').replace('{date}', at) : t('soc_draft')]
   return (
     <span className={`flex items-center flex-shrink-0 ${cls}`} title={`${t('soc_title')}: ${label}`}>
       {icon}
@@ -1159,7 +1159,9 @@ function SocialSection({ video, clientName, linked }: { video: StreamlineVideo; 
             ? t('soc_partial')
             : s === 'failed'
               ? t('soc_failed')
-              : t('soc_draft')
+              : at
+                ? t('soc_draftFor').replace('{date}', at)
+                : t('soc_draft')
     body = (
       <div className="space-y-2">
         <div className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-xs ${tone}`}>

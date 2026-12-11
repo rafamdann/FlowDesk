@@ -5,6 +5,8 @@ export type InnowebMessage =
   | { source: 'innoweb-social'; type: 'scheduled'; postId: string; externalId: string | null; scheduledAt: string | null }
   | { source: 'innoweb-social'; type: 'closed'; postId: string | null; externalId: string | null }
   | { source: 'innoweb-social'; type: 'ready'; postId: string | null }
+  /** Drafts-only mode: saved to the calendar as a draft at its date; nothing will be posted. */
+  | { source: 'innoweb-social'; type: 'saved'; postId: string; externalId: string | null }
 
 /**
  * Messages from the Innoweb Social page in `frame`, and only from it: the sender must be that frame's window,

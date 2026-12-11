@@ -488,6 +488,8 @@ interface StreamlineState {
   cancelSocialPost: (videoId: string) => Promise<void>
   /** Reads the post's state from Innoweb Social again. */
   refreshSocialPost: (videoId: string) => Promise<void>
+  /** Reads a video's post again, when it is one of ours (the calendar saved it). */
+  refreshVideoByPost: (videoId: string) => Promise<void>
   /** Marks the video Scheduled at once, as the editor says (the webhook confirms it). */
   markScheduled: (videoId: string, scheduledAt: string | null) => void
   socialBrands: () => Promise<SocialBrand[] | null>
@@ -1010,6 +1012,10 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
     refreshSocialPost: async (videoId) => {
       const data = await social('refresh', { videoId }, 'could not read the post from Innoweb Social')
       putVideo(data?.video)
+    },
+
+    refreshVideoByPost: async (videoId) => {
+      if (get().videos.some((v) => v.id === videoId && v.socialPostId)) await get().refreshSocialPost(videoId)
     },
 
     markScheduled: (videoId, scheduledAt) =>

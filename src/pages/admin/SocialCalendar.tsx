@@ -255,6 +255,7 @@ function CalendarFrame({ clientId, onRetry }: { clientId: string; onRetry: () =>
   // A post scheduled from the calendar reads Scheduled on its video at once.
   useInnowebMessages(frame, url, (m) => {
     if (m.type === 'scheduled' && m.externalId) markScheduled(m.externalId, m.scheduledAt)
+    if (m.type === 'saved' && m.externalId) useStreamlineStore.getState().refreshVideoByPost(m.externalId)
   })
 
   const box = 'h-[calc(100vh-280px)] min-h-[560px]'

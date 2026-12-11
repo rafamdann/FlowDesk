@@ -21,6 +21,9 @@ export function SocialEditorModal() {
       const videoId = m.externalId ?? editor?.videoId
       if (videoId) markScheduled(videoId, m.scheduledAt)
       closeSocialEditor()
+    } else if (m.type === 'saved') {
+      // Drafts only for now: on the calendar at its date, not to be posted. Closing reads it back.
+      closeSocialEditor()
     } else if (m.type === 'closed') {
       closeSocialEditor()
     }
