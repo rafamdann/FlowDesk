@@ -50,22 +50,9 @@ export function StreamlineProcess() {
   useEffect(() => useStreamlineStore.getState().watchVideos(), [])
 
   // The client open, kept between visits.
-  const [clientId, setClientId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('flowdesk:streamlineClient')
-    } catch {
-      return null
-    }
-  })
+  const clientId = useStreamlineStore((s) => s.selectedClientId)
+  const setClientId = useStreamlineStore((s) => s.selectClient)
   const client = clients.find((c) => c.id === clientId) ?? clients[0]
-  useEffect(() => {
-    if (!client) return
-    try {
-      localStorage.setItem('flowdesk:streamlineClient', client.id)
-    } catch {
-      // Not kept; nothing else changes.
-    }
-  }, [client])
 
   // From the client's earliest batch (or this month) up to next month.
   const thisMonth = startOfMonth(new Date())

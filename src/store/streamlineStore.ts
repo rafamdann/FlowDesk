@@ -432,6 +432,9 @@ async function toJpeg(file: Blob): Promise<Blob> {
 
 interface StreamlineState {
   clients: StreamlineClient[]
+  /** The client open on the Streamline and Social pages (chosen there or in the sidebar), kept between visits. */
+  selectedClientId: string | null
+  selectClient: (id: string) => void
   batches: StreamlineBatch[]
   videos: StreamlineVideo[]
   feedback: StreamlineFeedback[]
@@ -550,6 +553,21 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
 
   return {
     clients: [],
+    selectedClientId: (() => {
+      try {
+        return localStorage.getItem('flowdesk:streamlineClient')
+      } catch {
+        return null
+      }
+    })(),
+    selectClient: (id) => {
+      set({ selectedClientId: id })
+      try {
+        localStorage.setItem('flowdesk:streamlineClient', id)
+      } catch {
+        // Not kept; nothing else changes.
+      }
+    },
     batches: [],
     videos: [],
     feedback: [],
