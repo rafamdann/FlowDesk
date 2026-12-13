@@ -1,0 +1,193 @@
+import { useEffect, useRef, useState } from 'react'
+import { format } from 'date-fns'
+import { Check, ChevronDown } from 'lucide-react'
+import { useT } from '../../i18n/useT'
+import { useStreamlineStore, type PlanTheme, type StreamlineClient } from '../../store/streamlineStore'
+import { clientProgress } from './batchProgress'
+
+/** Each client's brand colour: the accent of its content-plan design. */
+const BRAND: Record<PlanTheme, string> = {
+  okulya: '#EE9B22',
+  bessangana: '#DC9E2C',
+  'espaco-luanda': '#E8632F',
+  'sra-tasca': '#C9A35A',
+  oluango: '#F07A2A',
+  dermevet: '#0F8B8D',
+}
+
+const brandOf = (c: StreamlineClient) => (c.theme ? BRAND[c.theme] : undefined) ?? '#64748B'
+
+/** "Restaurante Bessangana" → "RB", "DermeVet" → "DV": the words, or a name's capitals. */
+function initials(name: string) {
+  const words = name.replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean)
+  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase()
+  const caps = name.match(/\p{Lu}/gu) ?? []
+  return (caps.length > 1 ? caps.slice(0, 2).join('') : name.slice(0, 2)).toUpperCase()
+}
+
+function Badge({ client, size = 22 }: { client: StreamlineClient; size?: number }) {
+  return (
+    <span
+      className="rounded-md flex items-center justify-center flex-shrink-0 text-white font-semibold"
+      style={{ width: size, height: size, fontSize: size * 0.42, backgroundColor: brandOf(client) }}
+      aria-hidden
+    >
+      {initials(client.name)}
+    </span>
+  )
+}
+
+/**
+ * Under each client: its first unfinished batch and that batch's four steps,
+ * coloured as the batch card's bars are (done, being worked on, still to
+ * come). Once every batch is finished, it says so.
+ */
+function Progress({ client }: { client: StreamlineClient }) {
+  const { t, dateLocale } = useT()
+  const batches = useStreamlineStore((s) => s.batches)
+  const plans = useStreamlineStore((s) => s.plans)
+  const videos = useStreamlineStore((s) => s.videos)
+  const p = clientProgress(client.id, batches, plans, videos)
+
+  if (p.complete) {
+    return (
+      <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600">
+        <Check size={11} strokeWidth={2.5} />
+        {t('sl_complete')}
+      </span>
+    )
+  }
+  const count = p.done.filter(Boolean).length
+  const current = p.done.findIndex((d) => !d)
+  return (
+    <span className="flex items-center gap-2 text-[11px] text-text-muted">
+      <span className="flex gap-0.5" aria-hidden>
+        {p.done.map((d, i) => (
+          <span
+            key={i}
+            className={`w-4 h-1 rounded-full ${d ? 'bg-emerald-500' : i === current ? 'bg-primary' : 'bg-border'}`}
+          />
+        ))}
+      </span>
+      <span className="whitespace-nowrap">
+        <span className="font-medium text-text-main tabular-nums">{count}/4</span>
+        {' · '}
+        <span className="capitalize">{format(p.month, 'MMM', dateLocale)}</span>, {(p.half === 1 ? t('sl_half1') : t('sl_half2')).toLowerCase()}
+      </span>
+    </span>
+  )
+}
+
+/**
+ * The client chosen at the top of the Workflow and Social pages. It floats
+ * over the page rather than pushing it down, and shows each client in its
+ * brand's colour.
+ */
+export function ClientPicker({
+  clients,
+  value,
+  onChange,
+}: {
+  clients: StreamlineClient[]
+  value: string | undefined
+  onChange: (id: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const current = clients.find((c) => c.id === value)
+
+  // Clicking anywhere else closes it.
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [open])
+
+  const show = () => {
+    setActive(Math.max(0, clients.findIndex((c) => c.id === value)))
+    setOpen(true)
+  }
+  const pick = (id: string) => {
+    onChange(id)
+    setOpen(false)
+    buttonRef.current?.focus()
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+        e.preventDefault()
+        show()
+      }
+      return
+    }
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      setOpen(false)
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setActive((i) => (i + 1) % clients.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActive((i) => (i - 1 + clients.length) % clients.length)
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      if (clients[active]) pick(clients[active].id)
+    }
+  }
+
+  return (
+    <div ref={rootRef} className="relative inline-block" onKeyDown={onKeyDown}>
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => (open ? setOpen(false) : show())}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`h-9 flex items-center gap-2 pl-1.5 pr-2.5 rounded-lg border bg-surface text-sm font-medium text-text-main transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
+          open ? 'border-primary ring-1 ring-primary/20' : 'border-border hover:border-border-md'
+        }`}
+      >
+        {current && <Badge client={current} />}
+        <span className="max-w-[220px] truncate">{current?.name ?? ''}</span>
+        <ChevronDown size={14} className={`text-text-subtle transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <ul
+          role="listbox"
+          aria-activedescendant={clients[active] ? `client-${clients[active].id}` : undefined}
+          className="absolute left-0 top-full mt-1.5 z-50 min-w-full w-max max-w-[320px] p-1 rounded-xl border border-border bg-surface shadow-lg animate-fade-in"
+        >
+          {clients.map((c, i) => {
+            const selected = c.id === value
+            return (
+              <li
+                key={c.id}
+                id={`client-${c.id}`}
+                role="option"
+                aria-selected={selected}
+                onPointerEnter={() => setActive(i)}
+                onClick={() => pick(c.id)}
+                className={`flex items-center gap-2.5 pl-1.5 pr-2.5 py-1.5 rounded-lg cursor-pointer text-sm transition-colors ${
+                  i === active ? 'bg-surface-2' : ''
+                } text-text-main`}
+              >
+                <Badge client={c} size={30} />
+                <span className="flex-1 min-w-0 pr-4 flex flex-col gap-1">
+                  <span className={`truncate leading-tight ${selected ? 'font-semibold' : ''}`}>{c.name}</span>
+                  <Progress client={c} />
+                </span>
+                <Check size={14} className={`flex-shrink-0 text-primary ${selected ? '' : 'invisible'}`} />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}

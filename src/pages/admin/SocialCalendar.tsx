@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Loader2, Pencil, RotateCw, Share2, X } from 'lucide-react'
+import { Loader2, Pencil, RotateCw, Share2, X } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useStreamlineStore, type SocialBrand, type StreamlineClient } from '../../store/streamlineStore'
 import { SocialEditorModal } from '../../components/streamline/SocialEditor'
 import { useInnowebMessages } from '../../components/streamline/innowebMessages'
+import { ClientPicker } from '../../components/streamline/ClientPicker'
 
 const PLATFORM: Record<string, string> = {
   INSTAGRAM: 'Instagram', TIKTOK: 'TikTok', FACEBOOK: 'Facebook', YOUTUBE: 'YouTube', LINKEDIN: 'LinkedIn',
@@ -68,20 +69,7 @@ export function SocialCalendar() {
         </div>
         <h1 className="text-text-main font-semibold text-lg">{t('nav_social')}</h1>
         {clients.length > 0 && (
-          <div className="relative">
-            <select
-              value={client?.id ?? ''}
-              onChange={(e) => setClientId(e.target.value)}
-              className="h-9 pl-3 pr-8 rounded-lg border border-border bg-surface text-sm font-medium text-text-main appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/30"
-            >
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-subtle pointer-events-none" />
-          </div>
+          <ClientPicker clients={clients} value={client?.id} onChange={setClientId} />
         )}
         {loaded && client && !editing && (
           <BrandSummary key={client.id} client={client} brands={brands} onChange={() => setEditingFor(client.id)} />

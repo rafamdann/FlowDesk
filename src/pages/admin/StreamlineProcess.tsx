@@ -4,7 +4,7 @@ import {
   addDays, addMonths, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns'
 import {
-  AlertTriangle, Ban, CalendarClock, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Loader2,
+  AlertTriangle, Ban, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Loader2,
   MessageSquare, Pencil, Send, Undo2, X, Workflow,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
@@ -15,12 +15,13 @@ import {
 } from '../../store/streamlineStore'
 import type { TranslationKey } from '../../i18n/translations'
 import { SocialEditorModal } from '../../components/streamline/SocialEditor'
+import { ClientPicker } from '../../components/streamline/ClientPicker'
+import { clientMonths, monthKey, stepsDone } from '../../components/streamline/batchProgress'
 
 const inputCls =
   'w-full h-9 px-2.5 rounded-lg border border-border bg-surface text-xs text-text-main placeholder:text-text-subtle focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20'
 
 /** yyyy-MM-01 for the month a date is in. */
-const monthKey = (d: Date) => format(startOfMonth(d), 'yyyy-MM-01')
 
 /** A pasted address, made into one a browser can open. */
 const normaliseUrl = (raw: string) => {
@@ -68,12 +69,7 @@ export function StreamlineProcess() {
   }, [client])
 
   // From the client's earliest batch (or this month) up to next month.
-  const thisMonth = startOfMonth(new Date())
-  const earliest = batches
-    .filter((b) => b.clientId === client?.id)
-    .reduce((min, b) => (b.month < min ? b.month : min), monthKey(thisMonth))
-  const months: Date[] = []
-  for (let m = parseISO(earliest); m <= addMonths(thisMonth, 1); m = addMonths(m, 1)) months.push(m)
+  const months = client ? clientMonths(client.id, batches) : []
 
   // A missing table reads as a setup step, not as a broken page.
   const notRun = !!error && /does not exist|schema cache|relation/i.test(error)
@@ -88,20 +84,7 @@ export function StreamlineProcess() {
         </div>
         <h1 className="text-text-main font-semibold text-lg">{t('sl_title')}</h1>
         {clients.length > 0 && (
-          <div className="relative">
-            <select
-              value={client?.id ?? ''}
-              onChange={(e) => setClientId(e.target.value)}
-              className="h-9 pl-3 pr-8 rounded-lg border border-border bg-surface text-sm font-medium text-text-main appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/30"
-            >
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-subtle pointer-events-none" />
-          </div>
+          <ClientPicker clients={clients} value={client?.id} onChange={setClientId} />
         )}
       </header>
 
@@ -174,18 +157,8 @@ function BatchFlow({
 
   const [openVideo, setOpenVideo] = useState<string | null>(null)
 
-  const internalCount = videos.filter((v) => v.internalApprovedAt).length
-  const externalCount = videos.filter((v) => v.externalApprovedAt).length
-
-  const done = [
-    // The date is set and approved, in one step.
-    !!batch?.recordingDate && !!batch?.recordingApprovedAt,
-    // Built in the builder, or from before it (a loaded PDF, or an old link).
-    !!plan?.pdfPath || !!plan?.imported || !!batch?.contentPlanUrl,
-    !!batch?.editPlanUrl,
-    // The last step is done when every video is approved, inside and by the client.
-    videos.length > 0 && internalCount === videos.length && externalCount === videos.length,
-  ]
+  // Counted as the client picker counts them.
+  const done = stepsDone(batch, plan, videos)
   // The first step not done is the one being worked on.
   const currentIdx = done.findIndex((d) => !d)
   const stateOf = (i: number): StepState => (done[i] ? 'done' : i === currentIdx ? 'current' : 'upcoming')
