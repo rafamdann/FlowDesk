@@ -78,12 +78,20 @@ export interface ReelLookup {
   coverField?: string
   coverWidth?: number
   coverHeight?: number
+  /** The creative's post: a still image, a carousel or a video. */
+  mediaType?: 'image' | 'carousel' | 'video'
+  /** How many pictures a carousel has (1 for anything else). */
+  slides?: number
 }
+
+/** A plan's 8 videos, and the one creative (an image or carousel) after them. */
+export type PlanItemKind = 'video' | 'creative'
 
 export interface StreamlinePlanVideo {
   id: string
   planId: string
   position: number
+  kind: PlanItemKind
   link: string
   screenshotPath: string | null
   coverSource: CoverSource | null
@@ -110,6 +118,8 @@ export const RAW_FIELDS = ['link', 'screenshotPath', 'description', 'analysis', 
 
 /** Videos in every content plan. */
 export const PLAN_SIZE = 8
+/** The creative's number: straight after the videos. */
+export const CREATIVE_POSITION = PLAN_SIZE + 1
 
 export interface StreamlineBatch {
   id: string
@@ -236,6 +246,7 @@ const toPlanVideo = (r: any): StreamlinePlanVideo => ({
   id: r.id,
   planId: r.plan_id,
   position: r.position,
+  kind: r.kind === 'creative' ? 'creative' : 'video',
   link: r.link ?? '',
   screenshotPath: r.screenshot_path,
   coverSource: r.cover_source ?? null,
@@ -765,20 +776,26 @@ export const useStreamlineStore = create<StreamlineState>()((set, get) => {
         const made = plan
         set((s) => ({ plans: [...s.plans.filter((p) => p.id !== made.id), made] }))
       }
-      const have = new Set(get().planVideos.filter((v) => v.planId === plan.id).map((v) => v.position))
+      const rows = get().planVideos.filter((v) => v.planId === plan.id)
+      const have = new Set(rows.map((v) => v.position))
       const missing = Array.from({ length: PLAN_SIZE }, (_, i) => i + 1).filter((n) => !have.has(n))
-      if (missing.length && !plan.imported) {
+      // The creative, after the videos. Imported plans are history and stay as they were.
+      const needsCreative = !rows.some((v) => v.kind === 'creative') && !have.has(CREATIVE_POSITION)
+      if ((missing.length || needsCreative) && !plan.imported) {
         await supabase
           .from('streamline_plan_videos')
-          .upsert(missing.map((position) => ({ plan_id: plan.id, position })), {
-            onConflict: 'plan_id,position',
-            ignoreDuplicates: true,
-          })
+          .upsert(
+            [
+              ...missing.map((position) => ({ plan_id: plan.id, position, kind: 'video' })),
+              ...(needsCreative ? [{ plan_id: plan.id, position: CREATIVE_POSITION, kind: 'creative' }] : []),
+            ],
+            { onConflict: 'plan_id,position', ignoreDuplicates: true },
+          )
         const { data, error } = await supabase.from('streamline_plan_videos').select('*').eq('plan_id', plan.id)
         if (error) fail('could not start the plan', error.message)
         else {
-          const rows = (data ?? []).map(toPlanVideo)
-          set((s) => ({ planVideos: [...s.planVideos.filter((v) => v.planId !== plan.id), ...rows] }))
+          const fresh = (data ?? []).map(toPlanVideo)
+          set((s) => ({ planVideos: [...s.planVideos.filter((v) => v.planId !== plan.id), ...fresh] }))
         }
       }
       await get().reloadVideos(plan.batchId)

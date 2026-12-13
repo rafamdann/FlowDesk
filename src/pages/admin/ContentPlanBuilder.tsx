@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { format, parseISO } from 'date-fns'
 import {
-  AlertTriangle, ArrowLeft, Check, Download, ExternalLink, FileText, ImagePlus, Loader2, Plus, RefreshCw,
-  Settings2, Sparkles, Trash2, X,
+  AlertTriangle, ArrowLeft, Check, Download, ExternalLink, FileText, Image as ImageIcon, ImagePlus, Loader2, Plus,
+  RefreshCw, Settings2, Sparkles, Trash2, X,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import type { TranslationKey } from '../../i18n/translations'
@@ -87,7 +87,7 @@ function SavedField({
   )
 }
 
-/** The content plan builder for one batch: 8 videos, the AI's review, page 1, the PDF. */
+/** The content plan builder for one batch: 8 videos and the creative, the AI's review, page 1, the PDF. */
 export function ContentPlanBuilder() {
   const { clientId = '', month = '', half: halfParam = '1' } = useParams()
   const half = (halfParam === '2' ? 2 : 1) as 1 | 2
@@ -103,17 +103,20 @@ export function ContentPlanBuilder() {
   )
   const plan = useStreamlineStore((s) => (batch ? s.plans.find((p) => p.batchId === batch.id) : undefined))
   const allPlanVideos = useStreamlineStore((s) => s.planVideos)
-  const videos = useMemo(
+  // Everything in the plan: the videos, then the creative.
+  const items = useMemo(
     () => (plan ? allPlanVideos.filter((v) => v.planId === plan.id).sort((a, b) => a.position - b.position) : []),
     [allPlanVideos, plan],
   )
+  const videos = useMemo(() => items.filter((v) => v.kind !== 'creative'), [items])
+  const creative = items.find((v) => v.kind === 'creative')
   const [showRules, setShowRules] = useState(false)
 
   useEffect(() => {
     if (!loaded) load()
   }, [loaded, load])
 
-  // The plan and its 8 rows, made the first time the builder is opened.
+  // The plan, its 8 videos and the creative, made the first time the builder is opened.
   const opened = useRef(false)
   useEffect(() => {
     if (!loaded || !client || opened.current) return
@@ -124,7 +127,7 @@ export function ContentPlanBuilder() {
   const notRun = !!error && /does not exist|schema cache|relation/i.test(error)
   const monthDate = month ? parseISO(month) : new Date()
 
-  const approved = videos.filter((v) => v.status === 'approved').length
+  const approved = items.filter((v) => v.status === 'approved').length
   // The plan-wide check: no purpose over 4 videos.
   const heavy = useMemo(() => {
     const counts = new Map<string, number>()
@@ -149,8 +152,8 @@ export function ContentPlanBuilder() {
           </h1>
           <p className="text-text-muted text-sm">
             <span className="capitalize">{format(monthDate, 'MMMM yyyy', dateLocale)}</span> · {half === 1 ? t('sl_half1') : t('sl_half2')}
-            {videos.length > 0 &&
-              ` · ${t('cp_approvedCount').replace('{n}', String(approved)).replace('{total}', String(videos.length))}`}
+            {items.length > 0 &&
+              ` · ${t('cp_approvedCount').replace('{n}', String(approved)).replace('{total}', String(items.length))}`}
           </p>
         </div>
         {client && (
@@ -188,9 +191,18 @@ export function ContentPlanBuilder() {
           {videos.map((v) => (
             <VideoSlot key={v.id} video={v} lang={lang} autoLookup={!plan.imported} />
           ))}
+          {creative && <VideoSlot key={creative.id} video={creative} lang={lang} autoLookup={!plan.imported} />}
 
           <PageOneCard plan={plan} videos={videos} />
-          <PdfCard client={client} plan={plan} videos={videos} month={month} half={half} recordingDate={batch?.recordingDate ?? null} />
+          <PdfCard
+            client={client}
+            plan={plan}
+            videos={videos}
+            creative={creative}
+            month={month}
+            half={half}
+            recordingDate={batch?.recordingDate ?? null}
+          />
         </div>
       )}
 
@@ -242,7 +254,9 @@ function StatusChip({ video, busy }: { video: StreamlinePlanVideo; busy?: string
         : busy === 'approve'
           ? 'cp_approving'
           : busy === 'lookup'
-            ? 'cp_lookingUp'
+            ? video.kind === 'creative'
+              ? 'cp_lookingUpPost'
+              : 'cp_lookingUp'
             : busy === 'frame'
               ? 'cp_takingFrame'
               : 'cp_rewriting'
@@ -281,6 +295,10 @@ function Frame({ video }: { video: StreamlinePlanVideo }) {
   const [over, setOver] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const path = video.screenshotPath
+  // A video's frame is 9:16; the creative's picture keeps its own shape.
+  const creative = video.kind === 'creative'
+  const shown = !!(path && url)
+  const slides = creative && video.coverSource === 'cover' && video.lookup?.mediaType === 'carousel' ? video.lookup.slides ?? 0 : 0
 
   useEffect(() => {
     let live = true
@@ -312,17 +330,24 @@ function Frame({ video }: { video: StreamlinePlanVideo }) {
           setOver(false)
           take(e.dataTransfer.files[0])
         }}
-        className={`relative w-[118px] aspect-[9/16] rounded-lg overflow-hidden border flex items-center justify-center text-center transition-colors ${
+        className={`relative w-[118px] ${creative ? (shown ? '' : 'aspect-[4/5]') : 'aspect-[9/16]'} rounded-lg overflow-hidden border flex items-center justify-center text-center transition-colors ${
           over ? 'border-primary bg-primary-light' : 'border-dashed border-border bg-surface-2 hover:border-primary/50'
         }`}
-        title={t('cp_frameHint')}
+        title={t(creative ? 'cp_creativeFrameHint' : 'cp_frameHint')}
       >
-        {path && url ? (
-          <img src={url} alt="" className="absolute inset-0 w-full h-full object-cover" />
+        {shown && creative ? (
+          <img src={url!} alt="" className="block w-full h-auto" />
+        ) : shown ? (
+          <img src={url!} alt="" className="absolute inset-0 w-full h-full object-cover" />
         ) : (
           <span className="flex flex-col items-center gap-1.5 px-2 text-[10px] text-text-subtle leading-snug">
             <ImagePlus size={18} />
-            {t('cp_frameHint')}
+            {t(creative ? 'cp_creativeFrameHint' : 'cp_frameHint')}
+          </span>
+        )}
+        {slides > 1 && (
+          <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded-full bg-black/60 text-white text-[9px] font-semibold">
+            1/{slides}
           </span>
         )}
         {uploading && (
@@ -337,7 +362,15 @@ function Frame({ video }: { video: StreamlinePlanVideo }) {
           className={`mt-1 text-center text-[10px] font-medium ${video.coverSource === 'frame' ? 'text-warning' : 'text-text-subtle'}`}
           title={video.coverSource === 'frame' ? t('cp_coverFrameHint') : undefined}
         >
-          {video.coverSource === 'cover' ? t('cp_coverReel') : video.coverSource === 'frame' ? t('cp_coverFrame') : t('cp_coverScreenshot')}
+          {video.coverSource === 'cover'
+            ? creative
+              ? slides > 1
+                ? t('cp_carousel').replace('{n}', String(slides))
+                : t('cp_coverPost')
+              : t('cp_coverReel')
+            : video.coverSource === 'frame'
+              ? t('cp_coverFrame')
+              : t('cp_coverScreenshot')}
         </p>
       )}
       <button type="button" onClick={() => input.current?.click()} className="mt-0.5 w-full text-[11px] text-primary hover:underline">
@@ -384,6 +417,7 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
   const refusals = video.verdict?.refusals ?? []
   const warnings = video.verdict?.warnings ?? []
   const showFinal = video.status === 'approved' || !!video.title
+  const creative = video.kind === 'creative'
 
   return (
     <section
@@ -391,15 +425,20 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
         video.status === 'approved' ? 'border-success/40' : video.status === 'refused' ? 'border-danger/40' : 'border-border'
       }`}
     >
-      <div className="flex items-center gap-2 mb-3">
+      <div className={`flex items-center gap-2 ${creative ? 'mb-1' : 'mb-3'}`}>
         <span className="w-6 h-6 rounded-full bg-primary text-white text-[11px] font-semibold flex items-center justify-center">
-          {video.position}
+          {creative ? <ImageIcon size={12} /> : video.position}
         </span>
         <h3 className="text-sm font-semibold text-text-main flex-1 min-w-0 truncate">
-          {video.title || t('cp_video').replace('{n}', String(video.position))}
+          {creative
+            ? video.title
+              ? `${t('cp_creative')}: ${video.title}`
+              : t('cp_creative')
+            : video.title || t('cp_video').replace('{n}', String(video.position))}
         </h3>
         <StatusChip video={video} busy={busy} />
       </div>
+      {creative && <p className="mb-3 ml-8 text-[11px] text-text-muted">{t('cp_creativeHint')}</p>}
 
       <div className="flex gap-4">
         <Frame video={video} />
@@ -409,7 +448,12 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
             <label>
               <span className={labelCls}>{t('cp_link')}</span>
               <div className="flex items-center gap-1">
-                <SavedField value={video.link} onSave={saveLink} saveOnPaste placeholder="https://www.instagram.com/reel/…" />
+                <SavedField
+                  value={video.link}
+                  onSave={saveLink}
+                  saveOnPaste
+                  placeholder={creative ? 'https://www.instagram.com/p/…' : 'https://www.instagram.com/reel/…'}
+                />
                 {video.link && (
                   <a href={video.link} target="_blank" rel="noreferrer" className="p-1.5 rounded-md text-text-subtle hover:text-primary hover:bg-surface-2 flex-shrink-0" title={video.link}>
                     <ExternalLink size={13} />
@@ -445,7 +489,7 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
           {isInstagramPost(video.link) && video.coverSource !== 'cover' && !video.lookup && !busy && (
             <button onClick={() => lookupReel(video.id)} className={btnSecondary}>
               <ImagePlus size={13} />
-              {t('cp_fetchCover')}
+              {t(creative ? 'cp_fetchPicture' : 'cp_fetchCover')}
             </button>
           )}
 
@@ -555,6 +599,7 @@ function LookupLine({ video, busy, onRetry }: { video: StreamlinePlanVideo; busy
   const { t, dateLocale } = useT()
   const lookup = video.lookup
   if (!lookup || busy === 'lookup' || busy === 'frame') return null
+  const creative = video.kind === 'creative'
 
   const retry = isInstagramPost(video.link) ? (
     <button onClick={onRetry} disabled={!!busy} className="ml-1.5 underline underline-offset-2 hover:no-underline disabled:opacity-40">
@@ -568,7 +613,10 @@ function LookupLine({ video, busy, onRetry }: { video: StreamlinePlanVideo; busy
     return (
       <p className="text-[11px] text-text-muted">
         <Check size={11} className="inline -mt-0.5 mr-1 text-success" />
-        {t('cp_lookedUp')}: <span className="font-medium text-text-main">@{lookup.username}</span>
+        {t(creative ? 'cp_lookedUpPost' : 'cp_lookedUp')}: <span className="font-medium text-text-main">@{lookup.username}</span>
+        {creative && lookup.mediaType === 'carousel' && (lookup.slides ?? 0) > 1
+          ? ` · ${t('cp_carousel').replace('{n}', String(lookup.slides))}`
+          : ''}
         {' · '}
         {lookup.likesHidden ? t('cp_likesHidden') : video.metric}
         {lookup.at ? ` · ${format(parseISO(lookup.at), 'd MMM, HH:mm', dateLocale)}` : ''}
@@ -581,9 +629,13 @@ function LookupLine({ video, busy, onRetry }: { video: StreamlinePlanVideo; busy
     lookup.status === 'no_token'
       ? 'cp_lookupNoToken'
       : lookup.status === 'not_found'
-        ? 'cp_lookupNotFound'
+        ? creative
+          ? 'cp_lookupNotFoundPost'
+          : 'cp_lookupNotFound'
         : lookup.status === 'no_cover'
-          ? 'cp_lookupNoCover'
+          ? creative
+            ? 'cp_lookupNoPicture'
+            : 'cp_lookupNoCover'
           : lookup.status === 'bad_link'
             ? 'cp_lookupBadLink'
             : 'cp_lookupFailed'
@@ -696,11 +748,13 @@ function PageOneCard({ plan, videos }: { plan: StreamlinePlan; videos: Streamlin
 // ─── The PDF ────────────────────────────────────────────────────────────────
 
 function PdfCard({
-  client, plan, videos, month, half, recordingDate,
+  client, plan, videos, creative, month, half, recordingDate,
 }: {
   client: StreamlineClient
   plan: StreamlinePlan
   videos: StreamlinePlanVideo[]
+  /** The creative's page, after the videos. Imported plans have none. */
+  creative: StreamlinePlanVideo | undefined
   month: string
   half: 1 | 2
   recordingDate: string | null
@@ -712,11 +766,13 @@ function PdfCard({
   const [building, setBuilding] = useState(false)
   const [buildError, setBuildError] = useState<string | null>(null)
 
+  const items = creative ? [...videos, creative] : videos
   const canBuild =
     !!client.theme &&
     !!plan.summary.trim() &&
     videos.length >= (plan.imported ? 1 : PLAN_SIZE) &&
-    videos.every((v) => v.status === 'approved' && v.title && v.idea && v.why && v.needs && v.purpose)
+    (plan.imported || !!creative) &&
+    items.every((v) => v.status === 'approved' && v.title && v.idea && v.why && v.needs && v.purpose)
 
   const fileName = async () => (await import('../../components/streamline/planPdf')).planFileName(client.name, month, half)
 
@@ -725,11 +781,19 @@ function PdfCard({
     setBuilding(true)
     setBuildError(null)
     try {
-      const { buildPlanPdf, toDataUrl, planFileName } = await import('../../components/streamline/planPdf')
+      const { buildPlanPdf, loadPicture, planFileName } = await import('../../components/streamline/planPdf')
       const withFrames = await Promise.all(
-        videos.map(async (v) => {
+        items.map(async (v) => {
           const url = v.screenshotPath ? await frameUrl(v.screenshotPath) : null
+          const picture = url ? await loadPicture(url) : null
+          // What the post is, only while the picture is the post's own.
+          const post = v.coverSource === 'cover' ? v.lookup : null
           return {
+            kind: v.kind,
+            frameWidth: picture?.width,
+            frameHeight: picture?.height,
+            mediaType: post?.mediaType,
+            slides: post?.slides,
             position: v.position,
             title: v.title,
             purpose: v.purpose ?? '',
@@ -740,7 +804,7 @@ function PdfCard({
             account: v.account,
             metric: v.metric,
             link: v.link,
-            frame: url ? await toDataUrl(url) : null,
+            frame: picture?.src ?? null,
           }
         }),
       )

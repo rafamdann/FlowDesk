@@ -10,13 +10,16 @@
 //   summary  { planId }         page 1: the summary paragraph and the needs table.
 //   lookup   { videoId }        fetch the reel's cover, account and likes through
 //                               Apify; the cover is copied into our storage.
+//                               For the plan's creative (an image or carousel
+//                               post) the post's own picture, at its own size.
 //   drive    { batchId }        list the batch's Google Drive folder and give
 //                               each video the link of its file.
 //
 // APIFY_TOKEN, GOOGLE_API_KEY and OPENAI_API_KEY are read here and never leave
 // the server: no response carries them.
 //
-// See supabase/migrations/20261210040000_streamline_content_plans.sql.
+// See supabase/migrations/20261210040000_streamline_content_plans.sql and
+// 20261213100000_streamline_plan_creative.sql (the creative, kind 'creative').
 
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
@@ -63,13 +66,25 @@ const instagramCode = (link: string): string | null => {
 // Prompts
 // ---------------------------------------------------------------------------
 
-const REVIEW_SYSTEM = (language: string) => `You review one reference video proposed for a restaurant or café's content plan, made by a social media agency in Luanda, Angola. The agency's videographer will recreate the video for the client on one recording day. You get the client's name, rules and known facts; the proposed video (its Instagram link, a screenshot of the post, its purpose and subject tags, an in-depth description and a brief analysis of why it works); the other videos already in this plan; and earlier plans, this client's and other clients'.
+const REVIEW_INTRO_VIDEO = `You review one reference video proposed for a restaurant or café's content plan, made by a social media agency in Luanda, Angola. The agency's videographer will recreate the video for the client on one recording day. You get the client's name, rules and known facts; the proposed video (its Instagram link, a screenshot of the post, its purpose and subject tags, an in-depth description and a brief analysis of why it works); the other videos already in this plan; and earlier plans, this client's and other clients'.`
+
+const REVIEW_INTRO_CREATIVE = `You review the creative proposed for a restaurant or café's content plan, made by a social media agency in Luanda, Angola: one reference post that is a still image or a carousel of images, NOT a video. The agency will recreate it for the client on the plan's recording day. You get the client's name, rules and known facts; the proposed creative (its Instagram link, its picture, its purpose and subject tags, an in-depth description and a brief analysis of why it works); the plan's videos; and earlier plans, this client's and other clients'. Below, "the video" means this creative.`
+
+const LINK_RULE_VIDEO = `1. "link": only when the image is a SCREENSHOT of the post: it is not of an Instagram post or reel that is a video (a still photo, a carousel of photos, a profile page, an error or "unavailable" page, a private account, or something that is not Instagram), or the account name or the like count cannot be read from it. When the image is the reel's COVER or a frame from it, the account and likes were already looked up: never refuse "link" because of the image.`
+
+const LINK_RULE_CREATIVE = `1. "link": only when the image is a SCREENSHOT that is not of an Instagram post at all (a profile page, an error or "unavailable" page, a private account, or something that is not Instagram), or the account name or the like count cannot be read from it. A still photo, a carousel or a video post are all fine. When the image is the post's own picture, the account and likes were already looked up: never refuse "link" because of the image.`
+
+const MAKE_RULE_VIDEO = `3. "filmable": the description cannot be filmed as written. It must say what is in the frame, how it is shot (angle, one take or cuts, sound or music, text on screen) and the order of the shots. The test: would the videographer have to ask "what do I film?". Do not refuse a short description that answers those.`
+
+const MAKE_RULE_CREATIVE = `3. "filmable": the description cannot be made as written. It must say what is in the picture and how it is shot or designed (angle, light, composition, text on the image) and, for a carousel, what each slide shows, in order. The test: would the photographer or designer have to ask "what do I make?". Do not refuse a short description that answers those.`
+
+const REVIEW_SYSTEM = (language: string, creative = false) => `${creative ? REVIEW_INTRO_CREATIVE : REVIEW_INTRO_VIDEO}
 
 Decide whether to REFUSE it and what to WARN about. Any refusal sends the video to a person, who can still approve it. Refuse only for these reasons, and be strict about them:
 
-1. "link": only when the image is a SCREENSHOT of the post: it is not of an Instagram post or reel that is a video (a still photo, a carousel of photos, a profile page, an error or "unavailable" page, a private account, or something that is not Instagram), or the account name or the like count cannot be read from it. When the image is the reel's COVER or a frame from it, the account and likes were already looked up: never refuse "link" because of the image.
+${creative ? LINK_RULE_CREATIVE : LINK_RULE_VIDEO}
 2. "repeat": the same idea or format was already used for THIS client in an earlier plan, even with a different reference video: the same core mechanic (for example a product in stop motion, a numbered tray where you "can only choose one", one sizzling shot with no cuts, raw-to-plate preparation with only real sound, a voice explaining one ingredient). Only lines marked THIS CLIENT count; a use for any other client is a warning, never a refusal. Name the earlier video and its month, and give its line's code (for example "H3") as "ref".
-3. "filmable": the description cannot be filmed as written. It must say what is in the frame, how it is shot (angle, one take or cuts, sound or music, text on screen) and the order of the shots. The test: would the videographer have to ask "what do I film?". Do not refuse a short description that answers those.
+${creative ? MAKE_RULE_CREATIVE : MAKE_RULE_VIDEO}
 4. "analysis": the analysis describes the video but does not explain why people watch, rewatch, comment or share it (a hook, a loop, a situation people recognise, curiosity, real sound...). "Looks beautiful", "lots of likes" or a list of things to copy fail.
 5. "client_rule": it breaks one of the client's rules, listed below.
 6. "facts": it states facts about the client that nobody gave: a dish, a price, an address, a landmark, opening hours or an ingredient story that is not in the client's facts. Placeholders such as "a dish of your choice" or "the dish of the day" are fine. Facts about the reference video itself are fine.
@@ -105,6 +120,11 @@ Every entry must be about the same length and in the same voice as these finishe
 ${EXAMPLES}
 
 Never add a fact that is not in the input: no dish, price, address, landmark, ingredient story, person or time that the description, the analysis or the client's facts do not give. When the reference is about its own venue or product, adapt it to this client in general terms ("um prato à vossa escolha") instead of inventing one. Keep the meaning of the description and analysis; only the wording, length and style change.`
+
+/** Added to the rewrite when the entry is the plan's creative. */
+const REWRITE_CREATIVE = `
+
+This entry is the plan's creative: one still image or a carousel post, NOT a video. The examples above are videos; write this one the same length and voice, but about a picture: say "a imagem" or "o carrossel", never "o vídeo". "idea" says what is in the picture and how it is shot or designed (angle, light, composition, text on the image); for a carousel, what each slide shows, in order. "why" says why people stop, save, share or comment on it.`
 
 const SUMMARY_SYSTEM = `You write the first page of a content plan that a social media agency in Luanda sends to a restaurant or café, in European Portuguese (pt-PT, never Brazilian). You get the client, the recording details and the plan's finished videos.
 
@@ -199,9 +219,11 @@ ${client.facts?.trim() || '(none)'}`
 const siblingsBlock = (siblings: Row[]) => {
   const filled = siblings.filter((s) => s.title || s.description)
   if (!filled.length) return 'Other videos in this plan: none yet.'
+  // The creative is a picture, not a video: named "O criativo", never by number.
+  const label = (s: Row) => (s.kind === 'creative' ? 'O criativo (an image or carousel, not a video)' : `${s.position}.`)
   return `Other videos in this plan:
 ${filled
-  .map((s) => `${s.position}. ${s.title || '(untitled)'} [${s.purpose ?? '?'} / ${s.subject ?? '?'}]: ${s.title ? `${s.idea} Precisamos de ${s.needs}` : s.description}`)
+  .map((s) => `${label(s)} ${s.title || '(untitled)'} [${s.purpose ?? '?'} / ${s.subject ?? '?'}]: ${s.title ? `${s.idea} Precisamos de ${s.needs}` : s.description}`)
   .join('\n')}`
 }
 
@@ -214,6 +236,7 @@ async function review(db: SupabaseClient, ai: OpenAI, videoId: string, language:
   const refusals: Finding[] = []
   const warnings: Finding[] = []
   const en = language === 'English'
+  const creative = video.kind === 'creative'
 
   // The link, checked here rather than guessed at.
   const code = instagramCode(video.link ?? '')
@@ -284,7 +307,7 @@ ${history.map((h, i) => `[H${i + 1}] ${h.mine ? 'THIS CLIENT' : h.client}, ${h.w
 
 Recording: ${batch.recording_date ?? 'date not set'}, ${plan.recording_time ?? 'time not set'}, ${plan.location ?? client.default_location ?? ''}
 
-Proposed video ${video.position}:
+${creative ? 'Proposed creative (an image or carousel post, not a video):' : `Proposed video ${video.position}:`}
 Link: ${video.link}
 Purpose: ${video.purpose ?? '(not set)'}
 Subject: ${video.subject ?? '(not set)'}
@@ -302,14 +325,20 @@ ${[...refusals.map((r) => `- ${r.rule}: ${r.reason}`), ...warnings.map((w) => `-
 
   // What the picture is, and what the lookup already knows.
   const looked = video.lookup?.status === 'ok' ? video.lookup : null
-  const imageNote =
-    video.cover_source === 'cover' || video.cover_source === 'frame'
+  const slides = Number(looked?.slides) || 0
+  const imageNote = creative
+    ? video.cover_source === 'cover'
+      ? `The attached image is the post's own picture${slides > 1 ? ` (the first of a carousel of ${slides})` : ''}, not a screenshot.${
+          looked ? ` Looked up: account "${looked.username ?? ''}", ${looked.likesHidden ? 'likes hidden' : `${looked.likes ?? '?'} likes`}.` : ''
+        }`
+      : 'The attached image is a SCREENSHOT of the post.'
+    : video.cover_source === 'cover' || video.cover_source === 'frame'
       ? `The attached image is the reel's ${video.cover_source === 'cover' ? 'COVER' : 'FRAME from the video'}, not a screenshot of the post.${
           looked ? ` Looked up: account "${looked.username ?? ''}", ${looked.likesHidden ? 'likes hidden' : `${looked.likes ?? '?'} likes`}, ${looked.isVideo === false ? 'NOT a video' : 'a video'}.` : ''
         }`
       : 'The attached image is a SCREENSHOT of the post.'
   const content: Row[] = [{ type: 'text', text: `${userText}\n\n${imageNote}` }]
-  if (looked?.isVideo === false && !refusals.some((r) => r.rule === 'link')) {
+  if (!creative && looked?.isVideo === false && !refusals.some((r) => r.rule === 'link')) {
     refusals.push({
       rule: 'link',
       reason: en ? 'This post is not a video.' : 'Esta publicação não é um vídeo.',
@@ -325,7 +354,7 @@ ${[...refusals.map((r) => `- ${r.rule}: ${r.reason}`), ...warnings.map((w) => `-
     content[0].text += '\n\nNo screenshot was attached.'
   }
 
-  const out = await ask(ai, REVIEW_SYSTEM(language), content)
+  const out = await ask(ai, REVIEW_SYSTEM(language, creative), content)
   const seen = new Set(refusals.map((r) => r.rule))
   for (const r of (out.refusals ?? []) as (Finding & { ref?: string })[]) {
     if (!r?.reason) continue
@@ -527,12 +556,163 @@ async function sweepTmp(db: SupabaseClient) {
   if (stale.length) await db.storage.from('streamline').remove(stale)
 }
 
+type LookupFailed = (status: 'not_found' | 'failed' | 'no_token' | 'bad_link', message: string, extra?: Row) => Promise<{ video: Row }>
+
+/**
+ * Starts an actor, waits for it within the function's own time limit, and
+ * reads its items and what the run cost.
+ */
+async function runActor(
+  token: string,
+  actor: string,
+  input: Row,
+  /** The actor's charge event for one item: what a run is priced at, at least. */
+  itemEvent: string,
+): Promise<{ ok: true; items: Row[]; costInfo: Row } | { ok: false; message: string; extra?: Row }> {
+  let run: Row
+  try {
+    run = (await apify(token, `/acts/${actor}/runs?waitForFinish=60`, { method: 'POST', body: JSON.stringify(input) })).data
+    const started = Date.now()
+    while (!['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'].includes(run.status)) {
+      if (Date.now() - started > APIFY_DEADLINE_MS) {
+        await apify(token, `/actor-runs/${run.id}/abort`, { method: 'POST' }).catch(() => {})
+        return { ok: false, message: 'Apify took too long.', extra: { runId: run.id } }
+      }
+      run = (await apify(token, `/actor-runs/${run.id}?waitForFinish=30`)).data
+    }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+  const runInfo = { runId: run.id, actor }
+  if (run.status !== 'SUCCEEDED') return { ok: false, message: `The Apify run ended ${run.status}.`, extra: runInfo }
+
+  const items = await apify(token, `/datasets/${run.defaultDatasetId}/items?clean=true&format=json`).catch(() => []) as Row[]
+  // The run's final record: what was charged is counted as the run ends.
+  const final = (await apify(token, `/actor-runs/${run.id}`).catch(() => ({ data: run }))).data ?? run
+  const recorded = runCost(final) ?? 0
+  // Apify counts the item itself a moment after the run ends, so the record
+  // can still show only the start fee; what the run is priced at is the floor.
+  const prices: Row = final?.pricingInfo?.pricingPerEvent?.actorChargeEvents ?? {}
+  const itemCount = Array.isArray(items) ? items.filter((i) => i && !i.error).length : 0
+  const priced =
+    (typeof prices['actor-start']?.eventPriceUsd === 'number' ? prices['actor-start'].eventPriceUsd : 0) +
+    itemCount * (typeof prices[itemEvent]?.eventPriceUsd === 'number' ? prices[itemEvent].eventPriceUsd : 0)
+  const cost = Math.round(Math.max(recorded, priced) * 1e6) / 1e6 || null
+  return {
+    ok: true,
+    items: Array.isArray(items) ? items : [],
+    costInfo: {
+      ...runInfo,
+      costUsd: cost,
+      chargedEventCounts: final.chargedEventCounts ?? null,
+      usageTotalUsd: final.usageTotalUsd ?? null,
+    },
+  }
+}
+
+/** The post scraper: images and carousels, which the reel scraper does not read. */
+const POST_ACTOR = 'apify~instagram-scraper'
+
+/**
+ * The creative's lookup: the post's own picture (a carousel's first slide) at
+ * its own size, never cut to a reel's shape, with the account and likes.
+ * Tried on 2026-12-13: a post link gives one item, type "Image", "Sidecar"
+ * (carousel, every slide in childPosts) or "Video"; displayUrl is the full
+ * picture (1439x1047 for a 1439x1047 post). $0.0027 a post.
+ */
+async function lookupCreative(db: SupabaseClient, video: Row, code: string, token: string, failed: LookupFailed) {
+  const at = new Date().toISOString()
+  const ran = await runActor(
+    token,
+    POST_ACTOR,
+    { directUrls: [`https://www.instagram.com/p/${code}/`], resultsType: 'posts', resultsLimit: 1, addParentData: false },
+    'result',
+  )
+  if (!ran.ok) return failed('failed', ran.message, ran.extra)
+  const { items, costInfo } = ran
+  const item =
+    items.find((i) => i && !i.error && (i.shortCode === code || String(i.url ?? '').includes(code))) ??
+    items.find((i) => i && !i.error && i.ownerUsername)
+  if (!item) {
+    const said = items.map((i) => i?.error ?? i?.errorDescription).filter(Boolean)[0]
+    return failed('not_found', said ? String(said) : 'No public post came back: the account may be private, or the post deleted.', costInfo)
+  }
+
+  const likesRaw = item.likesCount
+  const hiddenFlag = Object.entries(item).some(([k, v]) => /likeAndViewCountsDisabled|likesHidden|hideLike/i.test(k) && v === true)
+  const likesHidden = hiddenFlag || typeof likesRaw !== 'number' || likesRaw <= 0
+  const metric = likesHidden ? 'gostos ocultos' : formatLikes(likesRaw)
+  const username = String(item.ownerUsername ?? '').trim()
+  const children: Row[] = Array.isArray(item.childPosts) ? item.childPosts : []
+  const images: string[] = Array.isArray(item.images) ? item.images.filter((u: unknown) => typeof u === 'string') : []
+  const slides = item.type === 'Sidecar' ? Math.max(children.length, images.length, 1) : 1
+  const mediaType = item.type === 'Sidecar' ? 'carousel' : item.type === 'Video' ? 'video' : 'image'
+
+  // The first picture that downloads, as it is: its shape is the creative's.
+  const candidates = [item.displayUrl, children[0]?.displayUrl, images[0]].filter(
+    (u): u is string => typeof u === 'string' && /^https?:\/\//.test(u),
+  )
+  let picture: { bytes: Uint8Array; type: string; w: number; h: number } | null = null
+  for (const url of candidates) {
+    const got = await download(url, 15 * 1024 * 1024)
+    const size = got ? imageSize(got.bytes) : null
+    if (got && size) {
+      picture = { ...got, ...size }
+      break
+    }
+  }
+
+  const base = {
+    status: 'ok',
+    at,
+    username,
+    fullName: item.ownerFullName ?? null,
+    likes: likesHidden ? null : likesRaw,
+    likesHidden,
+    isVideo: mediaType === 'video',
+    mediaType,
+    slides,
+    mediaWidth: Number(item.dimensionsWidth) || null,
+    mediaHeight: Number(item.dimensionsHeight) || null,
+    ...costInfo,
+  }
+  const settled = video.status !== 'draft'
+  const account = settled && video.account ? video.account : username
+  const likesText = settled && video.metric ? video.metric : metric
+
+  if (!picture) {
+    return {
+      video: await save(db, video.id, {
+        account,
+        metric: likesText,
+        lookup: { ...base, status: 'no_cover', message: 'The post was found, but its picture could not be fetched.' },
+        updated_at: at,
+      }),
+    }
+  }
+  const ext = picture.type.includes('png') ? 'png' : picture.type.includes('webp') ? 'webp' : 'jpg'
+  const path = `frames/${video.plan_id}/${video.position}-${Date.now()}.${ext}`
+  const { error } = await db.storage.from('streamline').upload(path, picture.bytes, { contentType: picture.type || 'image/jpeg' })
+  if (error) return failed('failed', `Could not store the picture: ${error.message}`, costInfo)
+  const saved = await save(db, video.id, {
+    screenshot_path: path,
+    cover_source: 'cover',
+    account,
+    metric: likesText,
+    lookup: { ...base, coverWidth: picture.w, coverHeight: picture.h },
+    updated_at: at,
+  })
+  const old = video.screenshot_path as string | null
+  if (old && old !== path) await db.storage.from('streamline').remove([old])
+  return { video: saved }
+}
+
 async function lookup(db: SupabaseClient, videoId: string) {
   const video = await must<Row>(db.from('streamline_plan_videos').select('*').eq('id', videoId).single(), 'the video')
   const at = new Date().toISOString()
 
   /** A lookup that did not work: said on the video, and the screenshot upload stays. */
-  const failed = async (status: 'not_found' | 'failed' | 'no_token' | 'bad_link', message: string, extra: Row = {}) => ({
+  const failed: LookupFailed = async (status, message, extra = {}) => ({
     video: await save(db, videoId, { lookup: { status, message, at, ...extra }, updated_at: at }),
   })
 
@@ -542,57 +722,22 @@ async function lookup(db: SupabaseClient, videoId: string) {
   if (!token) return failed('no_token', 'APIFY_TOKEN is not set on this project.')
 
   await sweepTmp(db).catch(() => {})
+  if (video.kind === 'creative') return lookupCreative(db, video, code, token, failed)
   const url = `https://www.instagram.com/reel/${code}/`
 
-  // Start the run and wait for it, within the function's own time limit.
-  let run: Row
-  try {
-    run = (await apify(token, `/acts/${ACTOR}/runs?waitForFinish=60`, {
-      method: 'POST',
-      // Only the reel itself. The actor's add-ons (its own video download at
-      // $0.02 per MB, transcripts, share counts) are off unless asked for, and
-      // are not asked for. The first real run was $0.0036: $0.0026 for the
-      // reel and $0.001 to start the run.
-      body: JSON.stringify({ username: [url], resultsLimit: 1 }),
-    })).data
-    const started = Date.now()
-    while (!['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'].includes(run.status)) {
-      if (Date.now() - started > APIFY_DEADLINE_MS) {
-        await apify(token, `/actor-runs/${run.id}/abort`, { method: 'POST' }).catch(() => {})
-        return failed('failed', 'Apify took too long.', { runId: run.id })
-      }
-      run = (await apify(token, `/actor-runs/${run.id}?waitForFinish=30`)).data
-    }
-  } catch (e) {
-    return failed('failed', (e as Error).message)
-  }
-  const runInfo = { runId: run.id, actor: ACTOR }
-  if (run.status !== 'SUCCEEDED') return failed('failed', `The Apify run ended ${run.status}.`, runInfo)
+  // Only the reel itself. The actor's add-ons (its own video download at
+  // $0.02 per MB, transcripts, share counts) are off unless asked for, and
+  // are not asked for. The first real run was $0.0036: $0.0026 for the
+  // reel and $0.001 to start the run.
+  const ran = await runActor(token, ACTOR, { username: [url], resultsLimit: 1 }, 'reel')
+  if (!ran.ok) return failed('failed', ran.message, ran.extra)
+  const { items, costInfo } = ran
 
-  const items = await apify(token, `/datasets/${run.defaultDatasetId}/items?clean=true&format=json`).catch(() => []) as Row[]
-  // The run's final record: what was charged is counted as the run ends.
-  const final = (await apify(token, `/actor-runs/${run.id}`).catch(() => ({ data: run }))).data ?? run
-  const recorded = runCost(final) ?? 0
-  // Apify counts the reel itself a moment after the run ends, so the record
-  // can still show only the start fee; what the run is priced at is the floor.
-  const prices: Row = final?.pricingInfo?.pricingPerEvent?.actorChargeEvents ?? {}
-  const itemCount = Array.isArray(items) ? items.filter((i) => i && !i.error).length : 0
-  const priced =
-    (typeof prices['actor-start']?.eventPriceUsd === 'number' ? prices['actor-start'].eventPriceUsd : 0) +
-    itemCount * (typeof prices.reel?.eventPriceUsd === 'number' ? prices.reel.eventPriceUsd : 0)
-  const cost = Math.round(Math.max(recorded, priced) * 1e6) / 1e6 || null
-  const costInfo = {
-    ...runInfo,
-    costUsd: cost,
-    chargedEventCounts: final.chargedEventCounts ?? null,
-    usageTotalUsd: final.usageTotalUsd ?? null,
-  }
-
-  const item = (Array.isArray(items) ? items : []).find(
+  const item = items.find(
     (i) => i && !i.error && (i.shortCode === code || String(i.url ?? '').includes(code)),
-  ) ?? (Array.isArray(items) ? items : []).find((i) => i && !i.error && i.ownerUsername)
+  ) ?? items.find((i) => i && !i.error && i.ownerUsername)
   if (!item) {
-    const said = (Array.isArray(items) ? items : []).map((i) => i?.error ?? i?.errorDescription).filter(Boolean)[0]
+    const said = items.map((i) => i?.error ?? i?.errorDescription).filter(Boolean)[0]
     return failed('not_found', said ? String(said) : 'No public reel came back: the account may be private, or the post deleted.', costInfo)
   }
 
@@ -872,15 +1017,16 @@ async function driveFolder(db: SupabaseClient, batchId: string) {
 
 async function rewriteAndSave(db: SupabaseClient, ai: OpenAI, videoId: string, extra: Row) {
   const { video, client, siblings } = await context(db, videoId)
+  const creative = video.kind === 'creative'
   const out = await ask(
     ai,
-    REWRITE_SYSTEM,
+    creative ? REWRITE_SYSTEM + REWRITE_CREATIVE : REWRITE_SYSTEM,
     [
       {
         type: 'text',
         text: `${clientBlock(client)}
 
-This is video ${video.position} of the plan.
+${creative ? "This is the plan's creative: an image or carousel post, not a video." : `This is video ${video.position} of the plan.`}
 Purpose: ${video.purpose ?? ''}
 Subject: ${video.subject ?? ''}
 Reference account: ${extra.account ?? video.account ?? ''}
@@ -924,7 +1070,8 @@ async function summary(db: SupabaseClient, ai: OpenAI, planId: string) {
     db.from('streamline_plan_videos').select('*').eq('plan_id', planId).order('position'),
     'the videos',
   )
-  const ready = videos.filter((v) => v.status === 'approved' && v.title)
+  // The videos only: the creative has its own page.
+  const ready = videos.filter((v) => v.kind !== 'creative' && v.status === 'approved' && v.title)
   if (!ready.length) throw new Error('No approved videos to summarise yet.')
 
   const out = await ask(

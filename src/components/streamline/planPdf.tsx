@@ -148,6 +148,14 @@ export interface PdfVideo {
   link: string
   /** The frame as a data URL, or null for a blank box. */
   frame: string | null
+  /** 'creative': the plan's image or carousel, on its own page after the videos. */
+  kind?: 'video' | 'creative'
+  /** The picture's own size: the creative's frame takes its shape. */
+  frameWidth?: number
+  frameHeight?: number
+  /** The creative's post: a carousel shows how many pictures it has. */
+  mediaType?: 'image' | 'carousel' | 'video'
+  slides?: number
 }
 
 export interface PdfPlan {
@@ -384,36 +392,78 @@ function Tag({ d, filled, children }: { d: Design; filled: boolean; children: st
   )
 }
 
+/** The video frame's box: 9:16, as every reel is. */
+const FRAME_W = 131
+const FRAME_H = 232
+
+/**
+ * The frame's box. A video's is always 9:16 (its cover is cut to fit). The
+ * creative's takes its own picture's shape, never cut or squeezed: as wide as
+ * a video frame, or as tall as one for a picture taller than 9:16.
+ */
+function frameBox(v: PdfVideo): { w: number; h: number; cover: boolean } {
+  if (v.kind !== 'creative') return { w: FRAME_W, h: FRAME_H, cover: true }
+  // Unknown size (no picture yet): Instagram's usual 4:5 portrait.
+  const ratio = v.frameWidth && v.frameHeight ? v.frameWidth / v.frameHeight : 4 / 5
+  const h = FRAME_W / ratio
+  if (h <= FRAME_H) return { w: FRAME_W, h: Math.round(h * 10) / 10, cover: false }
+  return { w: Math.round(FRAME_H * ratio * 10) / 10, h: FRAME_H, cover: false }
+}
+
+function referenceLabel(v: PdfVideo): string {
+  if (v.kind !== 'creative') return 'Vídeo de referência'
+  if (v.mediaType === 'carousel') return 'Carrossel de referência'
+  if (v.mediaType === 'video') return 'Publicação de referência'
+  return 'Imagem de referência'
+}
+
 function VideoBlock({ d, v, top }: { d: Design; v: PdfVideo; top: number }) {
   const para = { fontFamily: 'Hanken', fontSize: 10.1, lineHeight: 1.485, color: d.text, marginBottom: 9 }
   const lead = { fontWeight: 700, color: d.strong }
+  const box = frameBox(v)
+  const creative = v.kind === 'creative'
+  const slides = creative && v.mediaType === 'carousel' && (v.slides ?? 0) > 1 ? v.slides! : 0
   return (
     <View style={{ position: 'absolute', top, left: 0, right: 0 }}>
       {/* The frame and its source, linking to the video. */}
-      <View style={{ position: 'absolute', left: X0, top: 0, width: 131 }}>
+      <View style={{ position: 'absolute', left: X0, top: 0, width: FRAME_W }}>
         <Link src={v.link} style={{ textDecoration: 'none' }}>
-          {v.frame ? (
-            <Image src={v.frame} style={{ width: 131, height: 232, borderRadius: 9, objectFit: 'cover' }} />
-          ) : (
-            <View style={{ width: 131, height: 232, borderRadius: 9, backgroundColor: d.rule }} />
-          )}
+          <View style={{ width: box.w, height: box.h, position: 'relative' }}>
+            {v.frame ? (
+              <Image src={v.frame} style={{ width: box.w, height: box.h, borderRadius: 9, objectFit: box.cover ? 'cover' : 'contain' }} />
+            ) : (
+              <View style={{ width: box.w, height: box.h, borderRadius: 9, backgroundColor: d.rule }} />
+            )}
+            {/* A carousel: which picture this is, of how many. */}
+            {slides ? (
+              <View
+                style={{
+                  position: 'absolute', top: 6, right: 6, height: 15, paddingHorizontal: 6, borderRadius: 7.5,
+                  backgroundColor: '#000000', opacity: 0.62, justifyContent: 'center',
+                }}
+              >
+                <Text style={{ fontFamily: 'Hanken', fontWeight: 600, fontSize: 7.4, color: '#FFFFFF' }}>1/{slides}</Text>
+              </View>
+            ) : null}
+          </View>
         </Link>
         <Link src={v.link} style={{ textDecoration: 'none', marginTop: 7, alignSelf: 'flex-start' }}>
           <View style={{ borderBottomWidth: 1, borderBottomColor: d.accent, paddingBottom: 1 }}>
-            <Text style={{ fontFamily: 'Hanken', fontWeight: 700, fontSize: 8.4, color: d.strong }}>Vídeo de referência</Text>
+            <Text style={{ fontFamily: 'Hanken', fontWeight: 700, fontSize: 8.4, color: d.strong }}>{referenceLabel(v)}</Text>
           </View>
         </Link>
         <Text style={{ fontFamily: 'Hanken', fontSize: 8.4, color: d.muted, marginTop: 2, lineHeight: 1.3 }}>
-          {[v.account, v.metric].filter(Boolean).join(', ')}
+          {[v.account, v.metric, slides ? `${slides} imagens` : ''].filter(Boolean).join(', ')}
         </Text>
       </View>
 
       {/* The text, centred on the frame. */}
       {/* At least the frame's height: a longer text grows down rather than squeezing. */}
-      <View style={{ position: 'absolute', left: 210, width: X1 - 210, top: 0, minHeight: 232, justifyContent: 'center' }}>
+      <View style={{ position: 'absolute', left: 210, width: X1 - 210, top: 0, minHeight: box.h, justifyContent: 'center' }}>
         <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 17, color: d.heading, marginBottom: 8 }}>
-          <Text style={{ fontSize: 30, color: d.accent }}>{v.position}</Text>
-          {'\u00a0 '}
+          {/* The creative has no number: its page is headed "O criativo". */}
+          {creative ? null : <Text style={{ fontSize: 30, color: d.accent }}>{v.position}</Text>}
+          {creative ? null : '\u00a0 '}
           {v.title}
         </Text>
         <View style={{ flexDirection: 'row', marginBottom: 12 }}>
@@ -448,7 +498,8 @@ function PageNumber({ d }: { d: Design }) {
 
 function PlanDocument({ plan }: { plan: PdfPlan }) {
   const d = DESIGNS[plan.theme]
-  const videos = [...plan.videos].sort((a, b) => a.position - b.position)
+  const videos = plan.videos.filter((v) => v.kind !== 'creative').sort((a, b) => a.position - b.position)
+  const creative = plan.videos.find((v) => v.kind === 'creative')
   const total = videos.length
 
   // Purposes, largest group first, then in the order they first appear.
@@ -565,37 +616,61 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
           <PageNumber d={d} />
         </Page>
       ))}
+
+      {/* O criativo: its own page after the videos, laid out as a video. */}
+      {creative && (
+        <Page size="A4" style={pageStyle}>
+          <Image src={abs('/streamline/innoweb-wide.png')} style={{ position: 'absolute', top: 45, left: 407, width: 137, height: 34 }} />
+          <View style={{ position: 'absolute', top: 92, left: X0 }}>
+            <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 16, color: d.heading }}>O criativo</Text>
+            {d.headingBar && <View style={{ width: 28, height: 1.3, backgroundColor: d.headingBar, marginTop: 7 }} />}
+          </View>
+          <VideoBlock d={d} v={creative} top={143} />
+          <PageNumber d={d} />
+        </Page>
+      )}
     </Document>
   )
 }
 
-/** Fetches a picture into a data URL, so a slow or failing one fails here. */
-export async function toDataUrl(url: string): Promise<string | null> {
+/**
+ * Fetches a picture into a data URL, with its own size, so a slow or failing
+ * one fails here and the creative's frame can take the picture's shape.
+ */
+export async function loadPicture(url: string): Promise<{ src: string; width: number; height: number } | null> {
   try {
     const res = await fetch(url)
     if (!res.ok) return null
     let blob = await res.blob()
+    const bitmap = await createImageBitmap(blob)
+    const { width, height } = bitmap
     // react-pdf draws JPEG and PNG only; anything else (a WebP cover) is
     // redrawn as a JPEG first.
     if (!/image\/(jpe?g|png)/.test(blob.type)) {
-      const bitmap = await createImageBitmap(blob)
       const canvas = document.createElement('canvas')
-      canvas.width = bitmap.width
-      canvas.height = bitmap.height
+      canvas.width = width
+      canvas.height = height
       canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
       blob = await new Promise<Blob>((resolve, reject) =>
         canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not convert the picture.'))), 'image/jpeg', 0.9),
       )
     }
-    return await new Promise((resolve) => {
+    bitmap.close()
+    const src = await new Promise<string | null>((resolve) => {
       const r = new FileReader()
       r.onload = () => resolve(r.result as string)
       r.onerror = () => resolve(null)
       r.readAsDataURL(blob)
     })
+    return src ? { src, width, height } : null
   } catch {
     return null
   }
+}
+
+/** Fetches a picture into a data URL, so a slow or failing one fails here. */
+export async function toDataUrl(url: string): Promise<string | null> {
+  return (await loadPicture(url))?.src ?? null
 }
 
 export async function buildPlanPdf(plan: PdfPlan): Promise<Blob> {
