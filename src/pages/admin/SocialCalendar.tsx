@@ -4,14 +4,11 @@ import { useT } from '../../i18n/useT'
 import { useStreamlineStore, type SocialBrand, type StreamlineClient } from '../../store/streamlineStore'
 import { SocialEditorModal } from '../../components/streamline/SocialEditor'
 import { useInnowebMessages } from '../../components/streamline/innowebMessages'
-import { ClientPicker, PAGE_TITLE } from '../../components/streamline/ClientPicker'
+import { BrandPicker, ClientPicker, PAGE_TITLE } from '../../components/streamline/ClientPicker'
 
 const PLATFORM: Record<string, string> = {
   INSTAGRAM: 'Instagram', TIKTOK: 'TikTok', FACEBOOK: 'Facebook', YOUTUBE: 'YouTube', LINKEDIN: 'LinkedIn',
 }
-
-const selectCls =
-  'h-9 px-3 rounded-lg border border-border bg-bg text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30'
 
 /**
  * Each Streamline client's posts in Innoweb Social: its own calendar, framed here. Posts not yet published can
@@ -19,7 +16,9 @@ const selectCls =
  */
 export function SocialCalendar() {
   const { t } = useT()
-  const { clients, loaded, error, load, clearError } = useStreamlineStore()
+  const { clients: allClients, loaded, error, load, clearError } = useStreamlineStore()
+  // Only the clients on the Social tab: some are on the Streamline process only.
+  const clients = allClients.filter((c) => c.social)
 
   useEffect(() => {
     if (!loaded) load()
@@ -137,6 +136,7 @@ function BrandSummary({ client, brands, onChange }: { client: StreamlineClient; 
 function BrandLink({ client, brands, onDone }: { client: StreamlineClient; brands: SocialBrand[] | null; onDone: () => void }) {
   const { t } = useT()
   const linkSocialBrand = useStreamlineStore((s) => s.linkSocialBrand)
+  const allClients = useStreamlineStore((s) => s.clients)
   const [brandId, setBrandId] = useState(client.socialBrandId ?? '')
   const [accountIds, setAccountIds] = useState<string[]>(client.socialAccountIds ?? [])
   const [saving, setSaving] = useState(false)
@@ -147,25 +147,19 @@ function BrandLink({ client, brands, onDone }: { client: StreamlineClient; brand
   return (
     <div className="mb-3 p-4 rounded-xl border border-border bg-surface space-y-3">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="block">
+        <div className="w-[300px] max-w-full">
           <span className="block text-[11px] font-medium text-text-muted mb-1">{t('soc_brand')}</span>
-          <select
+          <BrandPicker
+            brands={brands}
+            clients={allClients}
+            client={client}
             value={brandId}
-            onChange={(e) => {
-              setBrandId(e.target.value)
+            onChange={(id) => {
+              setBrandId(id)
               setAccountIds([])
             }}
-            disabled={!brands}
-            className={`${selectCls} min-w-[220px]`}
-          >
-            <option value="">{brands ? t('soc_noBrand') : '…'}</option>
-            {brands?.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
         <div className="flex gap-2 ml-auto">
           {client.socialBrandId && (
             <button onClick={onDone} className="h-9 px-3 rounded-lg border border-border text-xs text-text-muted hover:text-text-main">

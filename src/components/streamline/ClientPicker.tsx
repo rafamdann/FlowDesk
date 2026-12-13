@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { format } from 'date-fns'
 import { Check, ChevronDown } from 'lucide-react'
 import { useT } from '../../i18n/useT'
-import { useStreamlineStore, type PlanTheme, type StreamlineClient } from '../../store/streamlineStore'
+import { useStreamlineStore, type PlanTheme, type SocialBrand, type StreamlineClient } from '../../store/streamlineStore'
 import { clientProgress } from './batchProgress'
 
 /** Each client's brand colour: the accent of its content-plan design. */
@@ -27,6 +27,7 @@ const LOGO: Partial<Record<PlanTheme, string>> = {
   'sra-tasca': '/streamline/logos/sra-tasca.jpg',
   oluango: '/streamline/logos/oluango.jpg',
   dermevet: '/streamline/logos/dermevet.jpg',
+  bessangana: '/streamline/logos/bessangana.jpg',
   cfmoto: '/streamline/logos/cfmoto.jpg',
 }
 
@@ -47,13 +48,17 @@ function initials(name: string) {
 }
 
 function Badge({ client, size = 22 }: { client: StreamlineClient; size?: number }) {
-  const logo = client.theme ? LOGO[client.theme] : undefined
+  return <Mark logo={client.theme ? LOGO[client.theme] : undefined} name={client.name} colour={brandOf(client)} size={size} />
+}
+
+/** A round logo, or the initials on a colour where there is none. */
+function Mark({ logo, name, colour, size }: { logo?: string; name: string; colour: string; size: number }) {
   if (logo) {
     return (
       <img
         src={logo}
         alt=""
-        className="rounded-full object-cover flex-shrink-0 ring-1 ring-border"
+        className="rounded-full object-cover flex-shrink-0 ring-1 ring-border bg-white"
         style={{ width: size, height: size }}
       />
     )
@@ -61,10 +66,10 @@ function Badge({ client, size = 22 }: { client: StreamlineClient; size?: number 
   return (
     <span
       className="rounded-full flex items-center justify-center flex-shrink-0 text-white font-semibold"
-      style={{ width: size, height: size, fontSize: size * 0.42, backgroundColor: brandOf(client) }}
+      style={{ width: size, height: size, fontSize: size * 0.42, backgroundColor: colour }}
       aria-hidden
     >
-      {initials(client.name)}
+      {initials(name)}
     </span>
   )
 }
@@ -110,25 +115,34 @@ function Progress({ client }: { client: StreamlineClient }) {
   )
 }
 
+interface PickerItem {
+  id: string
+  label: string
+  badge: (size: number) => ReactNode
+  /** A second line under the label, in the menu only. */
+  detail?: ReactNode
+}
+
 /**
- * The client chosen at the top of the Workflow and Social pages. It floats
- * over the page rather than pushing it down, and shows each client in its
- * brand's colour.
+ * A floating menu of logos and names: over the page rather than pushing it
+ * down, in the app's own style rather than the operating system's.
  */
-export function ClientPicker({
-  clients,
-  value,
-  onChange,
+function Picker({
+  items, value, onChange, placeholder, disabled, wide,
 }: {
-  clients: StreamlineClient[]
+  items: PickerItem[]
   value: string | undefined
   onChange: (id: string) => void
+  placeholder?: string
+  disabled?: boolean
+  /** As wide as its row allows (in a form), rather than as wide as its name. */
+  wide?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
-  const current = clients.find((c) => c.id === value)
+  const current = items.find((c) => c.id === value)
 
   // Clicking anywhere else closes it.
   useEffect(() => {
@@ -141,7 +155,8 @@ export function ClientPicker({
   }, [open])
 
   const show = () => {
-    setActive(Math.max(0, clients.findIndex((c) => c.id === value)))
+    if (disabled) return
+    setActive(Math.max(0, items.findIndex((c) => c.id === value)))
     setOpen(true)
   }
   const pick = (id: string) => {
@@ -162,57 +177,60 @@ export function ClientPicker({
       setOpen(false)
     } else if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setActive((i) => (i + 1) % clients.length)
+      setActive((i) => (i + 1) % items.length)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      setActive((i) => (i - 1 + clients.length) % clients.length)
+      setActive((i) => (i - 1 + items.length) % items.length)
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
-      if (clients[active]) pick(clients[active].id)
+      if (items[active]) pick(items[active].id)
     }
   }
 
   return (
-    <div ref={rootRef} className="relative inline-block" onKeyDown={onKeyDown}>
+    <div ref={rootRef} className={`relative ${wide ? 'block' : 'inline-block'}`} onKeyDown={onKeyDown}>
       <button
         ref={buttonRef}
         type="button"
+        disabled={disabled}
         onClick={() => (open ? setOpen(false) : show())}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className={`h-9 flex items-center gap-2 pl-1.5 pr-2.5 rounded-lg border bg-surface text-sm font-medium text-text-main transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
-          open ? 'border-primary ring-1 ring-primary/20' : 'border-border hover:border-border-md'
-        }`}
+        className={`h-9 flex items-center gap-2 pl-1.5 pr-2.5 rounded-lg border bg-surface text-sm font-medium text-text-main transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${
+          wide ? 'w-full' : ''
+        } ${open ? 'border-primary ring-1 ring-primary/20' : 'border-border hover:border-border-md'}`}
       >
-        {current && <Badge client={current} size={24} />}
-        <span className="max-w-[220px] truncate">{current?.name ?? ''}</span>
-        <ChevronDown size={14} className={`text-text-subtle transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+        {current?.badge(24)}
+        <span className={`truncate text-left ${wide ? 'flex-1' : 'max-w-[220px]'} ${current ? '' : 'pl-1 font-normal text-text-muted'}`}>
+          {current?.label ?? placeholder ?? ''}
+        </span>
+        <ChevronDown size={14} className={`flex-shrink-0 text-text-subtle transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
         <ul
           role="listbox"
-          aria-activedescendant={clients[active] ? `client-${clients[active].id}` : undefined}
-          className="absolute left-0 top-full mt-1.5 z-50 min-w-full w-max max-w-[320px] p-1 rounded-xl border border-border bg-surface shadow-lg animate-fade-in"
+          aria-activedescendant={items[active] ? `pick-${items[active].id}` : undefined}
+          className="absolute left-0 top-full mt-1.5 z-50 min-w-full w-max max-w-[420px] max-h-[60vh] overflow-y-auto p-1 rounded-xl border border-border bg-surface shadow-lg animate-fade-in"
         >
-          {clients.map((c, i) => {
+          {items.map((c, i) => {
             const selected = c.id === value
             return (
               <li
                 key={c.id}
-                id={`client-${c.id}`}
+                id={`pick-${c.id}`}
                 role="option"
                 aria-selected={selected}
                 onPointerEnter={() => setActive(i)}
                 onClick={() => pick(c.id)}
-                className={`flex items-center gap-2.5 pl-1.5 pr-2.5 py-1.5 rounded-lg cursor-pointer text-sm transition-colors ${
+                className={`flex items-center gap-2.5 pl-1.5 pr-2.5 py-1.5 rounded-lg cursor-pointer text-sm text-text-main transition-colors ${
                   i === active ? 'bg-surface-2' : ''
-                } text-text-main`}
+                }`}
               >
-                <Badge client={c} size={30} />
+                {c.badge(30)}
                 <span className="flex-1 min-w-0 pr-4 flex flex-col gap-1">
-                  <span className={`truncate leading-tight ${selected ? 'font-semibold' : ''}`}>{c.name}</span>
-                  <Progress client={c} />
+                  <span className={`truncate leading-tight ${selected ? 'font-semibold' : ''}`}>{c.label}</span>
+                  {c.detail}
                 </span>
                 <Check size={14} className={`flex-shrink-0 text-primary ${selected ? '' : 'invisible'}`} />
               </li>
@@ -222,4 +240,84 @@ export function ClientPicker({
       )}
     </div>
   )
+}
+
+/**
+ * The client chosen at the top of the Workflow and Social pages, each with
+ * its logo and its progress.
+ */
+export function ClientPicker({
+  clients,
+  value,
+  onChange,
+}: {
+  clients: StreamlineClient[]
+  value: string | undefined
+  onChange: (id: string) => void
+}) {
+  const items = clients.map((c) => ({
+    id: c.id,
+    label: c.name,
+    badge: (size: number) => <Badge client={c} size={size} />,
+    detail: <Progress client={c} />,
+  }))
+  return <Picker items={items} value={value} onChange={onChange} />
+}
+
+const PLATFORM: Record<string, string> = {
+  INSTAGRAM: 'Instagram', TIKTOK: 'TikTok', FACEBOOK: 'Facebook', YOUTUBE: 'YouTube', LINKEDIN: 'LinkedIn', GBP: 'Google',
+}
+
+/**
+ * The Innoweb Social brand a client posts through. Each brand shows its
+ * networks and, when another client already uses it, that client's logo and
+ * name, so the right one is plain to see. '' is "not linked".
+ */
+export function BrandPicker({
+  brands,
+  clients,
+  client,
+  value,
+  onChange,
+}: {
+  brands: SocialBrand[] | null
+  clients: StreamlineClient[]
+  /** The client being linked: its own link doesn't count as "used by". */
+  client: StreamlineClient
+  value: string
+  onChange: (id: string) => void
+}) {
+  const { t } = useT()
+  const none: PickerItem = {
+    id: '',
+    label: t('soc_noBrand'),
+    badge: (size) => <span className="rounded-full border border-dashed border-border-md flex-shrink-0" style={{ width: size, height: size }} />,
+  }
+  const items: PickerItem[] = [
+    none,
+    ...(brands ?? []).map((b) => {
+      const user = clients.find((c) => c.socialBrandId === b.id && c.id !== client.id)
+      const logoOf = clients.find((c) => c.socialBrandId === b.id && c.theme && LOGO[c.theme])
+      const networks = [...new Set(b.accounts.map((a) => PLATFORM[a.platform] ?? a.platform))]
+      return {
+        id: b.id,
+        label: b.name,
+        badge: (size: number) => (
+          <Mark logo={logoOf?.theme ? LOGO[logoOf.theme] : undefined} name={b.name} colour={logoOf ? brandOf(logoOf) : '#64748B'} size={size} />
+        ),
+        detail: (
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-text-muted">
+            <span className="whitespace-nowrap">{networks.length ? networks.join(' · ') : t('soc_noNetworks')}</span>
+            {user && (
+              // Explicit hexes: the theme overrides Tailwind's amber.
+              <span className="px-1.5 py-px rounded-full text-[10px] font-medium whitespace-nowrap" style={{ backgroundColor: '#FEF3C7', color: '#B45309' }}>
+                {t('soc_usedBy').replace('{name}', user.name)}
+              </span>
+            )}
+          </span>
+        ),
+      }
+    }),
+  ]
+  return <Picker items={items} value={value} onChange={onChange} disabled={!brands} placeholder="…" wide />
 }

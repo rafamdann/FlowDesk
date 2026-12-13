@@ -22,6 +22,8 @@ export interface StreamlineClient {
   defaultVideographer: string | null
   /** The client's brand in Innoweb Social; null until linked in the Social tab. */
   socialBrandId: string | null
+  /** On the Social tab (some clients are on the Streamline process only). */
+  social: boolean
   /** The accounts its videos go to; null: every connected account that takes video. */
   socialAccountIds: string[] | null
 }
@@ -227,6 +229,7 @@ const toClient = (r: any): StreamlineClient => ({
   defaultLocation: r.default_location ?? null,
   defaultVideographer: r.default_videographer ?? null,
   socialBrandId: r.social_brand_id ?? null,
+  social: r.social ?? true,
   socialAccountIds: r.social_account_ids ?? null,
 })
 const toPlan = (r: any): StreamlinePlan => ({
