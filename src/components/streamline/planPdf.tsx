@@ -10,7 +10,7 @@
 /* eslint-disable react-refresh/only-export-components */
 
 import {
-  Document, Font, Image, Link, Page, Path, Svg, Circle, Text, View, pdf, type Styles,
+  Document, Font, Image, Link, Page, Path, Svg, Circle, Text, View, Defs, LinearGradient, Stop, Rect, pdf, type Styles,
 } from '@react-pdf/renderer'
 import hanken400 from '@fontsource/hanken-grotesk/files/hanken-grotesk-latin-400-normal.woff?url'
 import hanken400i from '@fontsource/hanken-grotesk/files/hanken-grotesk-latin-400-italic.woff?url'
@@ -22,6 +22,12 @@ import playfair900 from '@fontsource/playfair-display/files/playfair-display-lat
 import caprasimo400 from '@fontsource/caprasimo/files/caprasimo-latin-400-normal.woff?url'
 import cormorant600 from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-600-normal.woff?url'
 import cormorant600i from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-600-italic.woff?url'
+import archivo400 from '@fontsource/archivo/files/archivo-latin-400-normal.woff?url'
+import archivo400i from '@fontsource/archivo/files/archivo-latin-400-italic.woff?url'
+import archivo600 from '@fontsource/archivo/files/archivo-latin-600-normal.woff?url'
+import archivo700 from '@fontsource/archivo/files/archivo-latin-700-normal.woff?url'
+import archivo700i from '@fontsource/archivo/files/archivo-latin-700-italic.woff?url'
+import anton400 from '@fontsource/anton/files/anton-latin-400-normal.woff?url'
 import type { ReactNode } from 'react'
 import type { PlanNeeds, PlanTheme } from '../../store/streamlineStore'
 
@@ -56,6 +62,17 @@ function registerFonts() {
       { src: abs(cormorant600i), fontWeight: 600, fontStyle: 'italic' },
     ],
   })
+  Font.register({
+    family: 'Archivo',
+    fonts: [
+      { src: abs(archivo400), fontWeight: 400 },
+      { src: abs(archivo400i), fontWeight: 400, fontStyle: 'italic' },
+      { src: abs(archivo600), fontWeight: 600 },
+      { src: abs(archivo700), fontWeight: 700 },
+      { src: abs(archivo700i), fontWeight: 700, fontStyle: 'italic' },
+    ],
+  })
+  Font.register({ family: 'Anton', fonts: [{ src: abs(anton400), fontWeight: 400 }] })
   // Whole words only, as in the originals.
   Font.registerHyphenationCallback((word) => [word])
 }
@@ -63,6 +80,8 @@ function registerFonts() {
 // ─── The four designs ───────────────────────────────────────────────────────
 
 interface Design {
+  /** The text font. */
+  body: 'Hanken' | 'Archivo'
   paper: string
   /** Body text. */
   text: string
@@ -71,8 +90,24 @@ interface Design {
   muted: string
   /** Headings and video titles. */
   heading: string
-  headingFont: 'Caprasimo' | 'Playfair'
+  headingFont: 'Caprasimo' | 'Playfair' | 'Anton'
   headingWeight: number
+  /** Page-1 headings and the creative's heading. */
+  headingSize?: number
+  /** The video numbers beside the titles. */
+  numberSize?: number
+  /** Headings, titles, tags and labels in capitals. */
+  upper?: boolean
+  /** Colour stops of the rules and heading bars (left to right), drawn as a gradient. */
+  gradient?: string[]
+  /** Colour stops of the filled tag. */
+  tagGradient?: string[]
+  /** The titles in the page-1 legend (default: body text). */
+  legendTitle?: string
+  /** Page numbers in the heading font. */
+  headingPageNumber?: boolean
+  /** Spacing measured from this client's own plan, where it differs from the others'. */
+  m?: Partial<Metrics>
   /** Video numbers, the underline under "Vídeo de referência", bullets. */
   accent: string
   bullet: string
@@ -93,9 +128,55 @@ interface Design {
   headingBar?: string
 }
 
+/** Spacing, in points. Every design but Oluango uses the defaults. */
+interface Metrics {
+  /** Letter spacing of the page-1 headings. */
+  headingSpacing: number
+  /** Above a page-1 heading (not the first) and below one. */
+  headingTop: number
+  headingBottom: number
+  /** From the end of the header to the first heading. */
+  contentTop: number
+  bodyLineHeight: number
+  noteTop: number
+  /** The donut and legend row, below its heading. */
+  donutRowTop: number
+  legendLineHeight: number
+  legendItemsTop: number
+  legendGap: number
+  needsLineHeight: number
+  needsItemGap: number
+  needsPadV: number
+  needsColWidth: number
+  needsLabelTop: number
+  needsBulletTop: number
+  donutTop: number
+  donutRowBottom: number
+  /** Space under the video text: shifts the centred text up. */
+  textBottom: number
+  /** Below "Porque funciona." */
+  paraGap2: number
+  /** Between the donut's number and "vídeos". */
+  donutCentreGap: number
+  /** Between two titles in a legend line. */
+  legendSep: string
+  needsTableTop: number
+  /** A text taller than the frame grows up and down, staying centred on it. */
+  centreTall: boolean
+  /** Video blocks: below the title line, the tags and each paragraph. */
+  titleBottom: number
+  tagsBottom: number
+  paraGap: number
+  /** Between the number and the title. */
+  numberGap: string
+  refTop: number
+  refMetaTop: number
+  tagSpacing: number
+}
+
 const DESIGNS: Record<PlanTheme, Design> = {
   okulya: {
-    paper: '#FFFEFB', text: '#2A1810', strong: '#2A1810', muted: '#5E4A3B',
+    body: 'Hanken', paper: '#FFFEFB', text: '#2A1810', strong: '#2A1810', muted: '#5E4A3B',
     heading: '#2A1810', headingFont: 'Caprasimo', headingWeight: 400,
     accent: '#EE9B22', bullet: '#EE9B22',
     tagFill: '#FFD48A', tagFillText: '#2A1810', tagLine: '#D9D2CC', tagLineText: '#2A1810',
@@ -104,7 +185,7 @@ const DESIGNS: Record<PlanTheme, Design> = {
     detailLabel: '#5E4A3B', detailValue: '#2A1810', needsLabel: '#2A1810',
   },
   bessangana: {
-    paper: '#FFFEFB', text: '#2A1D12', strong: '#2A1D12', muted: '#5E4A3B',
+    body: 'Hanken', paper: '#FFFEFB', text: '#2A1D12', strong: '#2A1D12', muted: '#5E4A3B',
     heading: '#2A1D12', headingFont: 'Playfair', headingWeight: 900,
     accent: '#DC9E2C', bullet: '#DC9E2C',
     tagFill: '#F8D98E', tagFillText: '#2A1D12', tagLine: '#D9D2CC', tagLineText: '#2A1D12',
@@ -113,7 +194,7 @@ const DESIGNS: Record<PlanTheme, Design> = {
     detailLabel: '#5E4A3B', detailValue: '#2A1D12', needsLabel: '#2A1D12',
   },
   'espaco-luanda': {
-    paper: '#FFFFFF', text: '#1E1E1E', strong: '#111111', muted: '#62605D',
+    body: 'Hanken', paper: '#FFFFFF', text: '#1E1E1E', strong: '#111111', muted: '#62605D',
     heading: '#111111', headingFont: 'Playfair', headingWeight: 900,
     accent: '#E8632F', bullet: '#E8632F',
     tagFill: '#E8632F', tagFillText: '#FFFFFF', tagLine: '#C9A35A', tagLineText: '#111111',
@@ -123,13 +204,33 @@ const DESIGNS: Record<PlanTheme, Design> = {
     headingBar: '#C9A35A',
   },
   'sra-tasca': {
-    paper: '#FFFFFF', text: '#1D2333', strong: '#1D2333', muted: '#5A6380',
+    body: 'Hanken', paper: '#FFFFFF', text: '#1D2333', strong: '#1D2333', muted: '#5A6380',
     heading: '#1A2F6E', headingFont: 'Playfair', headingWeight: 900,
     accent: '#C9A35A', bullet: '#C9A35A',
     tagFill: '#1A2F6E', tagFillText: '#FFFFFF', tagLine: '#C9A35A', tagLineText: '#1A2F6E',
     donut: ['#1A2F6E', '#2E4DA0', '#7C97D6', '#5B86D6', '#C9A35A', '#5A6380', '#B7C6EA'],
     centre: '#C9A35A', pageNumber: '#C9A35A', rule: '#E3E6EE',
     detailLabel: '#5A6380', detailValue: '#1A2F6E', needsLabel: '#1A2F6E',
+  },
+  // Measured from Oluango Rentals' plan (December 2026): Archivo and Anton,
+  // a yellow-orange-red gradient for the rules, bars and filled tags.
+  oluango: {
+    body: 'Archivo', paper: '#FFFFFF', text: '#141414', strong: '#141414', muted: '#5F5B57',
+    heading: '#0F0F0F', headingFont: 'Anton', headingWeight: 400, headingSize: 17, numberSize: 32, upper: true,
+    accent: '#F07A2A', bullet: '#F07A2A',
+    tagFill: '#F07A2A', tagFillText: '#FFFFFF', tagLine: '#E8A33A', tagLineText: '#0F0F0F',
+    gradient: ['#F5C23B', '#F07A2A', '#E0362B'], tagGradient: ['#F07A2A', '#E0372C'],
+    donut: ['#F07A2A', '#111111', '#E0392B', '#F5C23B', '#8A3B12', '#5F5B57', '#F3A534'],
+    centre: '#F07A2A', pageNumber: '#F07A2A', rule: '#E4E2E0', headingPageNumber: true,
+    detailLabel: '#5F5B57', detailValue: '#141414', needsLabel: '#141414', legendTitle: '#5F5B57',
+    m: {
+      headingSpacing: 0.32, headingTop: 9.1, headingBottom: 12.9, contentTop: 29.8, bodyLineHeight: 1.528, noteTop: 5.5,
+      donutRowTop: -2.1, donutTop: 3.3, donutRowBottom: 3.6, donutCentreGap: 8.4, needsTableTop: -1.6, centreTall: true,
+      legendSep: '\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 ', legendLineHeight: 1.117, legendItemsTop: 3, legendGap: 5.7,
+      needsLineHeight: 1.2, needsItemGap: 3.5, needsPadV: 6.3, needsColWidth: 214.5, needsLabelTop: 0.8, needsBulletTop: 4.3,
+      titleBottom: 0, tagsBottom: 12.8, paraGap: 9.8, paraGap2: 9, textBottom: 6.2,
+      numberGap: '\u00a0\u00a0\u00a0', refTop: 7.6, refMetaTop: 1.4, tagSpacing: 0.47,
+    },
   },
 }
 
@@ -242,17 +343,51 @@ function Donut({ d, groups, total }: { d: Design; groups: { count: number }[]; t
       </Svg>
       <View style={{ position: 'absolute', top: 0, left: 0, width: 120, height: 120, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 24, color: d.centre, lineHeight: 1 }}>{total}</Text>
-        <Text style={{ fontFamily: 'Hanken', fontSize: 9.8, color: d.muted, marginTop: 4 }}>vídeos</Text>
+        <Text style={{ fontFamily: d.body, fontSize: 9.8, color: d.muted, marginTop: d.m?.donutCentreGap ?? 4 }}>vídeos</Text>
       </View>
     </View>
   )
 }
 
+/** A left-to-right gradient strip: Oluango's rules, heading bars and tags. */
+function Gradient({ stops, width, height, radius = 0 }: { stops: string[]; width: number; height: number; radius?: number }) {
+  const id = `g${stops.join('').replace(/#/g, '')}${width}x${height}`
+  return (
+    <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+      <Defs>
+        <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
+          {stops.map((c, i) => (
+            <Stop key={i} offset={i / (stops.length - 1)} stopColor={c} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect x={0} y={0} width={width} height={height} rx={radius} ry={radius} fill={`url(#${id})`} />
+    </Svg>
+  )
+}
+
+/** A heading and the short bar under it, where the design has one. */
+function HeadingTitle({ d, children }: { d: Design; children: string }) {
+  return (
+    <>
+      <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: d.headingSize ?? 16, letterSpacing: d.m?.headingSpacing ?? 0, color: d.heading }}>
+        {d.upper ? children.toUpperCase() : children}
+      </Text>
+      {d.gradient ? (
+        <View style={{ marginTop: 1 }}>
+          <Gradient stops={d.gradient} width={34} height={4} />
+        </View>
+      ) : d.headingBar ? (
+        <View style={{ width: 28, height: 1.3, backgroundColor: d.headingBar, marginTop: 7 }} />
+      ) : null}
+    </>
+  )
+}
+
 function Heading({ d, children, first }: { d: Design; children: string; first?: boolean }) {
   return (
-    <View style={{ marginTop: first ? 0 : 20, marginBottom: 10 }}>
-      <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 16, color: d.heading }}>{children}</Text>
-      {d.headingBar && <View style={{ width: 28, height: 1.3, backgroundColor: d.headingBar, marginTop: 7 }} />}
+    <View style={{ marginTop: first ? 0 : d.m?.headingTop ?? 20, marginBottom: d.m?.headingBottom ?? 10 }}>
+      <HeadingTitle d={d}>{children}</HeadingTitle>
     </View>
   )
 }
@@ -263,8 +398,8 @@ function Details({ d, plan }: { d: Design; plan: PdfPlan }) {
     ['Hora', plan.time],
     ['Local', plan.location],
   ].filter(([, v]) => v)
-  const label = { fontFamily: 'Hanken', fontSize: plan.theme === 'espaco-luanda' ? 8.5 : 9, color: d.detailLabel, marginBottom: plan.theme === 'espaco-luanda' ? 4 : 6 }
-  const value = { fontFamily: 'Hanken', fontWeight: 600, fontSize: 11, color: d.detailValue }
+  const label = { fontFamily: d.body, fontSize: plan.theme === 'espaco-luanda' ? 8.5 : 9, color: d.detailLabel, marginBottom: plan.theme === 'espaco-luanda' ? 4 : 6 }
+  const value = { fontFamily: d.body, fontWeight: 600, fontSize: 11, color: d.detailValue }
   return (
     <View style={{ flexDirection: 'row', paddingLeft: X0, paddingRight: 595.28 - X1 }}>
       {cols.map(([l, v]) => (
@@ -280,6 +415,32 @@ function Details({ d, plan }: { d: Design; plan: PdfPlan }) {
         </View>
       ) : null}
     </View>
+  )
+}
+
+/**
+ * Oluango's recording details: four fixed columns of capital labels over a
+ * gradient rule, with "a confirmar" for anything not set yet.
+ */
+function OluangoDetails({ d, plan }: { d: Design; plan: PdfPlan }) {
+  const cols: [string, string, number][] = [
+    ['Gravação', recordingLabel(plan.recordingDate) || 'Data a confirmar', X0],
+    ['Hora', plan.time || 'A confirmar', 189.6],
+    ['Local', plan.location || 'A confirmar', 303.1],
+    ['Videógrafo', plan.videographer || 'A confirmar', 450.6],
+  ]
+  return (
+    <>
+      {cols.map(([l, v, x]) => (
+        <View key={l} style={{ position: 'absolute', top: 150.2, left: x }}>
+          <Text style={{ fontFamily: d.body, fontSize: 7.5, letterSpacing: 0.67, color: d.detailLabel }}>{l.toUpperCase()}</Text>
+          <Text style={{ fontFamily: d.body, fontWeight: 700, fontSize: 11, color: d.detailValue, marginTop: 5.2 }}>{v}</Text>
+        </View>
+      ))}
+      <View style={{ position: 'absolute', top: 187, left: X0 }}>
+        <Gradient stops={d.gradient ?? [d.accent, d.accent]} width={X1 - X0} height={4} />
+      </View>
+    </>
   )
 }
 
@@ -348,6 +509,17 @@ function Header({ d, plan }: { d: Design; plan: PdfPlan }) {
           <InnoWebStacked />
         </View>
       )
+    case 'oluango':
+      return (
+        <View style={{ height: 191, position: 'relative' }}>
+          <Image src={abs('/streamline/oluango.png')} style={{ position: 'absolute', top: 39.8, left: X0, width: 200.2, height: 64.3 }} />
+          <Text style={{ position: 'absolute', top: 118, left: X0, fontFamily: 'Archivo', fontWeight: 600, fontSize: 10, letterSpacing: 1.6, color: d.accent }}>
+            {subtitle.toUpperCase()}
+          </Text>
+          <InnoWebStacked />
+          <OluangoDetails d={d} plan={plan} />
+        </View>
+      )
     case 'espaco-luanda':
       return (
         <View style={{ position: 'relative' }}>
@@ -374,6 +546,42 @@ function Header({ d, plan }: { d: Design; plan: PdfPlan }) {
 }
 
 function Tag({ d, filled, children }: { d: Design; filled: boolean; children: string }) {
+  if (d.upper) {
+    // Oluango: small capitals; the filled tag is a gradient pill.
+    const gradient = filled && d.tagGradient
+    return (
+      <View
+        style={{
+          height: 17,
+          paddingHorizontal: 9.4,
+          borderRadius: 8.5,
+          borderWidth: gradient ? 0 : 0.75,
+          borderColor: filled ? d.tagFill : d.tagLine,
+          backgroundColor: filled && !gradient ? d.tagFill : 'transparent',
+          justifyContent: 'center',
+          marginRight: 4.9,
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        {gradient ? (
+          <Svg style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} viewBox="0 0 100 17" preserveAspectRatio="none">
+            <Defs>
+              <LinearGradient id="tagfill" x1="0" y1="0" x2="1" y2="0">
+                {d.tagGradient!.map((c, i) => (
+                  <Stop key={i} offset={i / (d.tagGradient!.length - 1)} stopColor={c} />
+                ))}
+              </LinearGradient>
+            </Defs>
+            <Rect x={0} y={0} width={100} height={17} fill="url(#tagfill)" />
+          </Svg>
+        ) : null}
+        <Text style={{ fontFamily: d.body, fontWeight: 700, fontSize: 7.2, letterSpacing: d.m?.tagSpacing ?? 0.5, color: filled ? d.tagFillText : d.tagLineText }}>
+          {children.toUpperCase()}
+        </Text>
+      </View>
+    )
+  }
   return (
     <View
       style={{
@@ -387,7 +595,7 @@ function Tag({ d, filled, children }: { d: Design; filled: boolean; children: st
         marginRight: 6,
       }}
     >
-      <Text style={{ fontFamily: 'Hanken', fontWeight: 600, fontSize: 8.4, color: filled ? d.tagFillText : d.tagLineText }}>{children}</Text>
+      <Text style={{ fontFamily: d.body, fontWeight: 600, fontSize: 8.4, color: filled ? d.tagFillText : d.tagLineText }}>{children}</Text>
     </View>
   )
 }
@@ -418,7 +626,7 @@ function referenceLabel(v: PdfVideo): string {
 }
 
 function VideoBlock({ d, v, top }: { d: Design; v: PdfVideo; top: number }) {
-  const para = { fontFamily: 'Hanken', fontSize: 10.1, lineHeight: 1.485, color: d.text, marginBottom: 9 }
+  const para = { fontFamily: d.body, fontSize: 10.1, lineHeight: 1.485, color: d.text, marginBottom: d.m?.paraGap ?? 9 }
   const lead = { fontWeight: 700, color: d.strong }
   const box = frameBox(v)
   const creative = v.kind === 'creative'
@@ -442,43 +650,52 @@ function VideoBlock({ d, v, top }: { d: Design; v: PdfVideo; top: number }) {
                   backgroundColor: '#000000', opacity: 0.62, justifyContent: 'center',
                 }}
               >
-                <Text style={{ fontFamily: 'Hanken', fontWeight: 600, fontSize: 7.4, color: '#FFFFFF' }}>1/{slides}</Text>
+                <Text style={{ fontFamily: d.body, fontWeight: 600, fontSize: 7.4, color: '#FFFFFF' }}>1/{slides}</Text>
               </View>
             ) : null}
           </View>
         </Link>
-        <Link src={v.link} style={{ textDecoration: 'none', marginTop: 7, alignSelf: 'flex-start' }}>
-          <View style={{ borderBottomWidth: 1, borderBottomColor: d.accent, paddingBottom: 1 }}>
-            <Text style={{ fontFamily: 'Hanken', fontWeight: 700, fontSize: 8.4, color: d.strong }}>{referenceLabel(v)}</Text>
+        <Link src={v.link} style={{ textDecoration: 'none', marginTop: d.m?.refTop ?? 7, alignSelf: 'flex-start' }}>
+          <View style={{ borderBottomWidth: d.upper ? 1.5 : 1, borderBottomColor: d.accent, paddingBottom: d.upper ? 0 : 1 }}>
+            <Text style={{ fontFamily: d.body, fontWeight: 700, fontSize: 8.4, color: d.upper ? d.heading : d.strong }}>{referenceLabel(v)}</Text>
           </View>
         </Link>
-        <Text style={{ fontFamily: 'Hanken', fontSize: 8.4, color: d.muted, marginTop: 2, lineHeight: 1.3 }}>
+        <Text style={{ fontFamily: d.body, fontSize: 8.4, color: d.muted, marginTop: d.m?.refMetaTop ?? 2, lineHeight: 1.3 }}>
           {[v.account, v.metric, slides ? `${slides} imagens` : ''].filter(Boolean).join(', ')}
         </Text>
       </View>
 
       {/* The text, centred on the frame. */}
       {/* At least the frame's height: a longer text grows down rather than squeezing. */}
-      <View style={{ position: 'absolute', left: 210, width: X1 - 210, top: 0, minHeight: box.h, justifyContent: 'center' }}>
-        <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 17, color: d.heading, marginBottom: 8 }}>
+      <View
+        style={{
+          position: 'absolute', left: 210, width: X1 - 210, top: 0, justifyContent: 'center', paddingBottom: d.m?.textBottom ?? 0,
+          // The creative's frame can be short: its text only grows down, under the page's heading.
+          ...(d.m?.centreTall && !creative ? { height: box.h } : { minHeight: box.h }),
+        }}
+      >
+        {/* Never squeezed: a text taller than the column overflows it evenly. */}
+        <View style={{ flexShrink: 0 }}>
+        <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 17, color: d.heading, marginBottom: d.m?.titleBottom ?? 8 }}>
           {/* The creative has no number: its page is headed "O criativo". */}
-          {creative ? null : <Text style={{ fontSize: 30, color: d.accent }}>{v.position}</Text>}
-          {creative ? null : '\u00a0 '}
-          {v.title}
+          {creative ? null : <Text style={{ fontSize: d.numberSize ?? 30, color: d.accent }}>{v.position}</Text>}
+          {creative ? null : d.m?.numberGap ?? '\u00a0 '}
+          {d.upper ? v.title.toUpperCase() : v.title}
         </Text>
-        <View style={{ flexDirection: 'row', marginBottom: 12 }}>
+        <View style={{ flexDirection: 'row', marginBottom: d.m?.tagsBottom ?? 12 }}>
           {v.purpose ? <Tag d={d} filled>{v.purpose}</Tag> : null}
           {v.subject ? <Tag d={d} filled={false}>{v.subject}</Tag> : null}
         </View>
         <Text style={para}>
           <Text style={lead}>A ideia.</Text> {withQuotes(v.idea)}
         </Text>
-        <Text style={para}>
+        <Text style={{ ...para, marginBottom: d.m?.paraGap2 ?? para.marginBottom }}>
           <Text style={lead}>Porque funciona.</Text> {withQuotes(v.why)}
         </Text>
         <Text style={{ ...para, marginBottom: 0 }}>
           <Text style={lead}>Precisamos de</Text> {withQuotes(v.needs)}
         </Text>
+        </View>
       </View>
     </View>
   )
@@ -488,7 +705,11 @@ function PageNumber({ d }: { d: Design }) {
   return (
     <Text
       fixed
-      style={{ position: 'absolute', top: 797, right: 595.28 - X1, fontFamily: 'Hanken', fontSize: 8.5, color: d.pageNumber }}
+      style={
+        d.headingPageNumber
+          ? { position: 'absolute', top: 799, right: 595.28 - X1, fontFamily: d.headingFont, fontSize: 10, color: d.pageNumber }
+          : { position: 'absolute', top: 797, right: 595.28 - X1, fontFamily: d.body, fontSize: 8.5, color: d.pageNumber }
+      }
       render={({ pageNumber }) => `${pageNumber}`}
     />
   )
@@ -520,8 +741,8 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
     ] as [string, PlanNeeds['pessoas']][]
   ).filter(([, items]) => items?.length)
 
-  const pageStyle: Styles[string] = { backgroundColor: d.paper, fontFamily: 'Hanken', color: d.text, position: 'relative' }
-  const body = { fontFamily: 'Hanken', fontSize: 10.8, lineHeight: 1.55, color: d.text }
+  const pageStyle: Styles[string] = { backgroundColor: d.paper, fontFamily: d.body, color: d.text, position: 'relative' }
+  const body = { fontFamily: d.body, fontSize: 10.8, lineHeight: d.m?.bodyLineHeight ?? 1.55, color: d.text }
 
   const pairs: PdfVideo[][] = []
   for (let i = 0; i < videos.length; i += 2) pairs.push(videos.slice(i, i + 2))
@@ -530,37 +751,39 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
     <Document title={`${plan.clientName}: plano de conteúdo, ${monthLabel(plan.month)}`} author="InnoWeb Soluções" language="pt-PT">
       <Page size="A4" style={{ ...pageStyle, paddingBottom: 26 }}>
         <Header d={d} plan={plan} />
-        {plan.theme !== 'espaco-luanda' && <Details d={d} plan={plan} />}
+        {plan.theme !== 'espaco-luanda' && plan.theme !== 'oluango' && <Details d={d} plan={plan} />}
 
-        <View style={{ paddingLeft: X0, paddingRight: 595.28 - X1, marginTop: plan.theme === 'espaco-luanda' ? 19 : 29 }}>
+        <View
+          style={{ paddingLeft: X0, paddingRight: 595.28 - X1, marginTop: d.m?.contentTop ?? (plan.theme === 'espaco-luanda' ? 19 : 29) }}
+        >
           <Heading d={d} first>
             O plano em resumo
           </Heading>
           <Text style={body}>{plan.summary}</Text>
           {plan.note ? (
-            <Text style={{ fontFamily: 'Hanken', fontSize: 9.6, color: d.muted, marginTop: 8, lineHeight: 1.45 }}>{plan.note}</Text>
+            <Text style={{ fontFamily: d.body, fontSize: 9.6, color: d.muted, marginTop: d.m?.noteTop ?? 8, lineHeight: 1.45 }}>{plan.note}</Text>
           ) : null}
 
           <Heading d={d}>Os vídeos desta gravação</Heading>
-          <View style={{ flexDirection: 'row', marginTop: 4 }} wrap={false}>
-            <View style={{ width: 154 }}>
+          <View style={{ flexDirection: 'row', marginTop: d.m?.donutRowTop ?? 4, marginBottom: d.m?.donutRowBottom ?? 0 }} wrap={false}>
+            <View style={{ width: 154, paddingTop: d.m?.donutTop ?? 0 }}>
               <Donut d={d} groups={groups.map((g) => ({ count: g.videos.length }))} total={total} />
             </View>
             <View style={{ flex: 1 }}>
               {groups.map((g, i) => (
-                <View key={g.purpose} style={{ marginBottom: groups.length > 4 ? 5 : 8 }}>
+                <View key={g.purpose} style={{ marginBottom: d.m?.legendGap ?? (groups.length > 4 ? 5 : 8) }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: d.donut[i % d.donut.length], marginRight: 7 }} />
-                    <Text style={{ fontFamily: 'Hanken', fontWeight: 600, fontSize: 10.6, color: d.strong }}>{g.purpose}</Text>
-                    <Text style={{ fontFamily: 'Hanken', fontSize: 9.4, color: d.muted, marginLeft: 7 }}>
+                    <Text style={{ fontFamily: d.body, fontWeight: 600, fontSize: 10.6, color: d.strong }}>{g.purpose}</Text>
+                    <Text style={{ fontFamily: d.body, fontSize: 9.4, color: d.muted, marginLeft: 7 }}>
                       {g.videos.length} {g.videos.length === 1 ? 'vídeo' : 'vídeos'}
                     </Text>
                   </View>
-                  <Text style={{ fontFamily: 'Hanken', fontSize: 9.4, color: d.text, marginLeft: 16, marginTop: 3, lineHeight: 1.45 }}>
+                  <Text style={{ fontFamily: d.body, fontSize: 9.4, color: d.legendTitle ?? d.text, marginLeft: 16, marginTop: d.m?.legendItemsTop ?? 3, lineHeight: d.m?.legendLineHeight ?? 1.45 }}>
                     {g.videos.map((v, j) => (
                       <Text key={v.position}>
                         <Text style={{ fontWeight: 700, color: d.strong }}>{v.position}</Text> {v.title}
-                        {j < g.videos.length - 1 ? '\u00a0\u00a0\u00a0\u00a0 ' : ''}
+                        {j < g.videos.length - 1 ? d.m?.legendSep ?? '\u00a0\u00a0\u00a0\u00a0 ' : ''}
                       </Text>
                     ))}
                   </Text>
@@ -572,7 +795,7 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
           {needRows.length > 0 && (
             <>
               <Heading d={d}>O que precisamos de vocês</Heading>
-              <View style={{ borderTopWidth: 0.75, borderTopColor: d.rule }}>
+              <View style={{ borderTopWidth: 0.75, borderTopColor: d.rule, marginTop: d.m?.needsTableTop ?? 0 }}>
                 {needRows.map(([label, items]) => {
                   // Two columns, filled across then down, as in the originals.
                   const cols = [items.filter((_, i) => i % 2 === 0), items.filter((_, i) => i % 2 === 1)]
@@ -580,17 +803,21 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
                     <View
                       key={label}
                       wrap={false}
-                      style={{ flexDirection: 'row', paddingVertical: 8, borderBottomWidth: 0.75, borderBottomColor: d.rule }}
+                      style={{ flexDirection: 'row', paddingVertical: d.m?.needsPadV ?? 8, borderBottomWidth: 0.75, borderBottomColor: d.rule }}
                     >
-                      <Text style={{ width: 76, fontFamily: 'Hanken', fontWeight: 700, fontSize: 10.4, color: d.needsLabel, marginTop: 2 }}>
+                      <Text style={{ width: 76, fontFamily: d.body, fontWeight: 700, fontSize: 10.4, color: d.needsLabel, marginTop: d.m?.needsLabelTop ?? 2 }}>
                         {label}
                       </Text>
                       {cols.map((col, ci) => (
-                        <View key={ci} style={{ width: 207, paddingRight: 10 }}>
+                        <View
+                          key={ci}
+                          // A measured first column; the second takes what is left.
+                          style={d.m?.needsColWidth ? (ci === 0 ? { width: d.m.needsColWidth, paddingRight: 10 } : { flex: 1 }) : { width: 207, paddingRight: 10 }}
+                        >
                           {col.map((item, ii) => (
-                            <View key={ii} style={{ flexDirection: 'row', marginTop: ii === 0 ? 0 : 5 }}>
-                              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: d.bullet, marginTop: 5.5, marginRight: 9 }} />
-                              <Text style={{ flex: 1, fontFamily: 'Hanken', fontSize: 9.6, color: d.text, lineHeight: 1.45 }}>
+                            <View key={ii} style={{ flexDirection: 'row', marginTop: ii === 0 ? 0 : d.m?.needsItemGap ?? 5 }}>
+                              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: d.bullet, marginTop: d.m?.needsBulletTop ?? 5.5, marginRight: 9 }} />
+                              <Text style={{ flex: 1, fontFamily: d.body, fontSize: 9.6, color: d.text, lineHeight: d.m?.needsLineHeight ?? 1.45 }}>
                                 {item.text} <Text style={{ color: d.muted }}>{videosLabel(item.videos)}</Text>
                               </Text>
                             </View>
@@ -622,8 +849,7 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
         <Page size="A4" style={pageStyle}>
           <Image src={abs('/streamline/innoweb-wide.png')} style={{ position: 'absolute', top: 45, left: 407, width: 137, height: 34 }} />
           <View style={{ position: 'absolute', top: 92, left: X0 }}>
-            <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 16, color: d.heading }}>O criativo</Text>
-            {d.headingBar && <View style={{ width: 28, height: 1.3, backgroundColor: d.headingBar, marginTop: 7 }} />}
+            <HeadingTitle d={d}>O criativo</HeadingTitle>
           </View>
           <VideoBlock d={d} v={creative} top={143} />
           <PageNumber d={d} />

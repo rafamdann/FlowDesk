@@ -28,6 +28,7 @@ const THEMES: { id: PlanTheme; label: string }[] = [
   { id: 'bessangana', label: 'Bessangana' },
   { id: 'espaco-luanda', label: 'Espaço Luanda' },
   { id: 'sra-tasca', label: 'Sra. Tasca' },
+  { id: 'oluango', label: 'Oluango Rentals' },
 ]
 
 const inputCls =

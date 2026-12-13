@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.79.0",
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/archivo": "^5.3.1",
     "@fontsource/caprasimo": "^5.3.1",
     "@fontsource/cormorant-garamond": "^5.3.1",
     "@fontsource/hanken-grotesk": "^5.3.1",
