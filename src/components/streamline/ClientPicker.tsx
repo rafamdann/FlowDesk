@@ -15,6 +15,24 @@ const BRAND: Record<PlanTheme, string> = {
   dermevet: '#0F8B8D',
 }
 
+/**
+ * Each client's logo, from its Innoweb Social brand (96 px copies in
+ * public/streamline/logos). A client without one shows its initials.
+ */
+const LOGO: Partial<Record<PlanTheme, string>> = {
+  okulya: '/streamline/logos/okulya.jpg',
+  'espaco-luanda': '/streamline/logos/espaco-luanda.jpg',
+  'sra-tasca': '/streamline/logos/sra-tasca.jpg',
+  oluango: '/streamline/logos/oluango.jpg',
+  dermevet: '/streamline/logos/dermevet.jpg',
+}
+
+/**
+ * The title before the picker on the Workflow and Social pages. One fixed
+ * width for both, so the picker sits in exactly the same place on each.
+ */
+export const PAGE_TITLE = 'w-[10.75rem] flex-shrink-0 whitespace-nowrap text-text-main font-semibold text-lg'
+
 const brandOf = (c: StreamlineClient) => (c.theme ? BRAND[c.theme] : undefined) ?? '#64748B'
 
 /** "Restaurante Bessangana" → "RB", "DermeVet" → "DV": the words, or a name's capitals. */
@@ -26,9 +44,20 @@ function initials(name: string) {
 }
 
 function Badge({ client, size = 22 }: { client: StreamlineClient; size?: number }) {
+  const logo = client.theme ? LOGO[client.theme] : undefined
+  if (logo) {
+    return (
+      <img
+        src={logo}
+        alt=""
+        className="rounded-full object-cover flex-shrink-0 ring-1 ring-border"
+        style={{ width: size, height: size }}
+      />
+    )
+  }
   return (
     <span
-      className="rounded-md flex items-center justify-center flex-shrink-0 text-white font-semibold"
+      className="rounded-full flex items-center justify-center flex-shrink-0 text-white font-semibold"
       style={{ width: size, height: size, fontSize: size * 0.42, backgroundColor: brandOf(client) }}
       aria-hidden
     >
@@ -72,7 +101,7 @@ function Progress({ client }: { client: StreamlineClient }) {
       <span className="whitespace-nowrap">
         <span className="font-medium text-text-main tabular-nums">{count}/4</span>
         {' · '}
-        <span className="capitalize">{format(p.month, 'MMM', dateLocale)}</span>, {(p.half === 1 ? t('sl_half1') : t('sl_half2')).toLowerCase()}
+        <span className="capitalize">{format(p.month, 'MMMM', dateLocale)}</span> {p.half}/2
       </span>
     </span>
   )
@@ -152,7 +181,7 @@ export function ClientPicker({
           open ? 'border-primary ring-1 ring-primary/20' : 'border-border hover:border-border-md'
         }`}
       >
-        {current && <Badge client={current} />}
+        {current && <Badge client={current} size={24} />}
         <span className="max-w-[220px] truncate">{current?.name ?? ''}</span>
         <ChevronDown size={14} className={`text-text-subtle transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>

@@ -15,7 +15,7 @@ import {
 } from '../../store/streamlineStore'
 import type { TranslationKey } from '../../i18n/translations'
 import { SocialEditorModal } from '../../components/streamline/SocialEditor'
-import { ClientPicker } from '../../components/streamline/ClientPicker'
+import { ClientPicker, PAGE_TITLE } from '../../components/streamline/ClientPicker'
 import { clientMonths, monthKey, stepsDone } from '../../components/streamline/batchProgress'
 
 const inputCls =
@@ -82,7 +82,7 @@ export function StreamlineProcess() {
         <div className="w-9 h-9 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0" title={t('sl_subtitle')}>
           <Workflow size={18} />
         </div>
-        <h1 className="text-text-main font-semibold text-lg">{t('sl_title')}</h1>
+        <h1 className={PAGE_TITLE}>{t('sl_title')}</h1>
         {clients.length > 0 && (
           <ClientPicker clients={clients} value={client?.id} onChange={setClientId} />
         )}

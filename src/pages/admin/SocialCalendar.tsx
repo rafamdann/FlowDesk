@@ -4,7 +4,7 @@ import { useT } from '../../i18n/useT'
 import { useStreamlineStore, type SocialBrand, type StreamlineClient } from '../../store/streamlineStore'
 import { SocialEditorModal } from '../../components/streamline/SocialEditor'
 import { useInnowebMessages } from '../../components/streamline/innowebMessages'
-import { ClientPicker } from '../../components/streamline/ClientPicker'
+import { ClientPicker, PAGE_TITLE } from '../../components/streamline/ClientPicker'
 
 const PLATFORM: Record<string, string> = {
   INSTAGRAM: 'Instagram', TIKTOK: 'TikTok', FACEBOOK: 'Facebook', YOUTUBE: 'YouTube', LINKEDIN: 'LinkedIn',
@@ -67,7 +67,7 @@ export function SocialCalendar() {
         <div className="w-9 h-9 rounded-xl bg-primary-light text-primary flex items-center justify-center flex-shrink-0" title={t('soc_subtitle')}>
           <Share2 size={18} />
         </div>
-        <h1 className="text-text-main font-semibold text-lg">{t('nav_social')}</h1>
+        <h1 className={PAGE_TITLE}>{t('soc_title')}</h1>
         {clients.length > 0 && (
           <ClientPicker clients={clients} value={client?.id} onChange={setClientId} />
         )}
