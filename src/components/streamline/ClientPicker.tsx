@@ -13,11 +13,13 @@ const BRAND: Record<PlanTheme, string> = {
   'sra-tasca': '#C9A35A',
   oluango: '#F07A2A',
   dermevet: '#0F8B8D',
+  cfmoto: '#0A4D8C',
 }
 
 /**
- * Each client's logo, from its Innoweb Social brand (96 px copies in
- * public/streamline/logos). A client without one shows its initials.
+ * Each client's logo, from its Innoweb Social brand or else its Instagram
+ * picture (96 px copies in public/streamline/logos). A client without one
+ * shows its initials.
  */
 const LOGO: Partial<Record<PlanTheme, string>> = {
   okulya: '/streamline/logos/okulya.jpg',
@@ -25,6 +27,7 @@ const LOGO: Partial<Record<PlanTheme, string>> = {
   'sra-tasca': '/streamline/logos/sra-tasca.jpg',
   oluango: '/streamline/logos/oluango.jpg',
   dermevet: '/streamline/logos/dermevet.jpg',
+  cfmoto: '/streamline/logos/cfmoto.jpg',
 }
 
 /**

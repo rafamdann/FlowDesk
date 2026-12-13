@@ -34,10 +34,18 @@ import dmsans600 from '@fontsource/dm-sans/files/dm-sans-latin-600-normal.woff?u
 import dmsans700 from '@fontsource/dm-sans/files/dm-sans-latin-700-normal.woff?url'
 import dmsans700i from '@fontsource/dm-sans/files/dm-sans-latin-700-italic.woff?url'
 import fredoka600 from '@fontsource/fredoka/files/fredoka-latin-600-normal.woff?url'
+import barlow400 from '@fontsource/barlow/files/barlow-latin-400-normal.woff?url'
+import barlow400i from '@fontsource/barlow/files/barlow-latin-400-italic.woff?url'
+import barlow600 from '@fontsource/barlow/files/barlow-latin-600-normal.woff?url'
+import barlow600i from '@fontsource/barlow/files/barlow-latin-600-italic.woff?url'
+import barlowCondensed800 from '@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff?url'
 import type { ReactNode } from 'react'
 import type { PlanNeeds, PlanTheme } from '../../store/streamlineStore'
 
 const abs = (u: string) => new URL(u, window.location.origin).href
+
+/** The design's slant, for text set upright and slanted (CFMOTO). */
+const slant = (d: { oblique?: number }) => (d.oblique ? { transform: `skewX(-${d.oblique}deg)` } : {})
 
 let fontsReady = false
 function registerFonts() {
@@ -90,6 +98,20 @@ function registerFonts() {
     ],
   })
   Font.register({ family: 'Fredoka', fonts: [{ src: abs(fredoka600), fontWeight: 600 }] })
+  // CFMOTO's plan sets every bold in SemiBold, so its bold (700) is Barlow's 600.
+  Font.register({
+    family: 'Barlow',
+    fonts: [
+      { src: abs(barlow400), fontWeight: 400 },
+      { src: abs(barlow400i), fontWeight: 400, fontStyle: 'italic' },
+      { src: abs(barlow600), fontWeight: 600 },
+      { src: abs(barlow600i), fontWeight: 600, fontStyle: 'italic' },
+      { src: abs(barlow600), fontWeight: 700 },
+      { src: abs(barlow600i), fontWeight: 700, fontStyle: 'italic' },
+    ],
+  })
+  // Its headings are ExtraBold, slanted (see Design.oblique).
+  Font.register({ family: 'BarlowCondensed', fonts: [{ src: abs(barlowCondensed800), fontWeight: 800 }] })
   // Whole words only, as in the originals.
   Font.registerHyphenationCallback((word) => [word])
 }
@@ -98,7 +120,7 @@ function registerFonts() {
 
 interface Design {
   /** The text font. */
-  body: 'Hanken' | 'Archivo' | 'DMSans'
+  body: 'Hanken' | 'Archivo' | 'DMSans' | 'Barlow'
   paper: string
   /** Body text. */
   text: string
@@ -107,7 +129,7 @@ interface Design {
   muted: string
   /** Headings and video titles. */
   heading: string
-  headingFont: 'Caprasimo' | 'Playfair' | 'Anton' | 'Fredoka'
+  headingFont: 'Caprasimo' | 'Playfair' | 'Anton' | 'Fredoka' | 'BarlowCondensed'
   headingWeight: number
   /** Page-1 headings and the creative's heading. */
   headingSize?: number
@@ -130,6 +152,21 @@ interface Design {
   legendTitle?: string
   /** Page numbers in the heading font. */
   headingPageNumber?: boolean
+  /** Page numbers as "02/05": the page large in the heading font, the total small in the accent (CFMOTO). */
+  pageTotal?: boolean
+  /** The video titles' size (default 17). */
+  titleSize?: number
+  /** Slanted tags, in italic capitals (CFMOTO). */
+  slantTags?: boolean
+  /** Square bullets in the needs table (CFMOTO). */
+  squareBullets?: boolean
+  /** A slanted accent bar under each page-1 heading (CFMOTO). */
+  slantBar?: boolean
+  /**
+   * Headings, titles, numbers and tags slanted by this many degrees: CFMOTO's
+   * plan slants upright letters, which are wider than the true italic's.
+   */
+  oblique?: number
   /** Spacing measured from this client's own plan, where it differs from the others'. */
   m?: Partial<Metrics>
   /** Video numbers, the underline under "Vídeo de referência", bullets. */
@@ -206,6 +243,10 @@ interface Metrics {
   legendRight: number
   /** Space right of the body text, in from the page's margin. */
   textRight: number
+  /** Between a page-1 heading and its slanted bar. */
+  barTop: number
+  /** Under each needs row, where it differs from the space above (needsPadV). */
+  needsPadBottom: number
 }
 
 const DESIGNS: Record<PlanTheme, Design> = {
@@ -285,6 +326,28 @@ const DESIGNS: Record<PlanTheme, Design> = {
       titleBottom: 5, tagsBottom: 11.5, paraGap2: 9.8, textBottom: 3,
       needsColWidth: 214.5, needsLineHeight: 1.45, needsItemGap: 4.1, needsPadV: 5.8, needsLabelTop: 0.7,
       tagHeight: 18.7, tagGap: 5, tagSpacing: 0.43, refUnderline: 1.6, refMetaTop: -0.8,
+    },
+  },
+  // Measured from CFMOTO Angola's plan (December 2026): Barlow and Barlow
+  // Condensed ExtraBold Italic, a deep blue and near-black, slanted tags.
+  cfmoto: {
+    body: 'Barlow', paper: '#FFFFFF', text: '#1A1A1A', strong: '#111111', muted: '#5F5B57',
+    heading: '#0F0F0F', headingFont: 'BarlowCondensed', headingWeight: 800, headingSize: 19, numberSize: 36, titleSize: 19, upper: true,
+    accent: '#0A4D8C', bullet: '#0A4D8C',
+    tagFill: '#0A4D8C', tagFillText: '#FFFFFF', tagLine: '#111111', tagLineText: '#111111', slantTags: true,
+    squareBullets: true, slantBar: true, pageTotal: true, oblique: 12,
+    donut: ['#0A4D8C', '#0F0F0F', '#7A8590', '#9DC3E6', '#3F7FBF', '#5F5B57', '#C9DDF0'],
+    centre: '#0A4D8C', pageNumber: '#0A4D8C', rule: '#DDDDDD',
+    detailLabel: '#5F5B57', detailValue: '#1A1A1A', needsLabel: '#1A1A1A', legendTitle: '#5F5B57',
+    refColor: '#111111', legendNumber: '#111111',
+    m: {
+      legendDot: 9.7, legendRight: 20, donutTop: 11.9, bulletSize: 4.5, textRight: 3.2,
+      contentTop: 40.3, headingBottom: 12.9, bodyLineHeight: 1.528, headingTop: 11.8, headingSpacing: 0.1,
+      legendLineHeight: 1.277, legendItemsTop: 3.4, legendGap: 5.6, noteTop: 7.2, donutRowTop: -0.4, needsTableTop: 0.5, donutRowBottom: 1,
+      legendSep: '\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0 ',
+      titleBottom: 4.2, tagsBottom: 12.6, paraGap2: 9.8, textBottom: 3, donutCentreGap: 4.5,
+      needsColWidth: 214.5, needsLineHeight: 1.45, needsItemGap: 3.4, needsPadV: 6.65, needsPadBottom: 4.05, needsLabelTop: 0.7,
+      tagHeight: 18.75, tagGap: 4.9, tagSpacing: 0.43, refUnderline: 1.5, refMetaTop: -0.8, barTop: 4,
     },
   },
 }
@@ -397,7 +460,7 @@ function Donut({ d, groups, total }: { d: Design; groups: { count: number }[]; t
         {paths}
       </Svg>
       <View style={{ position: 'absolute', top: 0, left: 0, width: 120, height: 120, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 24, color: d.centre, lineHeight: 1 }}>{total}</Text>
+        <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 24, color: d.centre, lineHeight: 1, ...slant(d) }}>{total}</Text>
         <Text style={{ fontFamily: d.body, fontSize: 9.8, color: d.muted, marginTop: d.m?.donutCentreGap ?? 4 }}>vídeos</Text>
       </View>
     </View>
@@ -425,10 +488,16 @@ function Gradient({ stops, width, height, radius = 0 }: { stops: string[]; width
 function HeadingTitle({ d, children }: { d: Design; children: string }) {
   return (
     <>
-      <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: d.headingSize ?? 16, letterSpacing: d.m?.headingSpacing ?? 0, color: d.heading }}>
+      <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: d.headingSize ?? 16, letterSpacing: d.m?.headingSpacing ?? 0, color: d.heading, ...slant(d) }}>
         {d.upper ? children.toUpperCase() : children}
       </Text>
-      {d.gradient ? (
+      {d.slantBar ? (
+        <View style={{ marginTop: d.m?.barTop ?? 4, marginLeft: -0.5 }}>
+          <Svg width={41} height={3} viewBox="0 0 41 3">
+            <Path d="M 1.1 0 L 40.85 0 L 39.75 3 L 0 3 Z" fill={d.accent} />
+          </Svg>
+        </View>
+      ) : d.gradient ? (
         <View style={{ marginTop: 1 }}>
           <Gradient stops={d.barGradient ?? d.gradient} width={34} height={4} />
         </View>
@@ -478,7 +547,7 @@ function Details({ d, plan }: { d: Design; plan: PdfPlan }) {
  * labels over a gradient rule, with "a confirmar" for anything not set yet.
  */
 function RuledDetails({
-  d, plan, x, top, valueGap, ruleTop, spacing,
+  d, plan, x, top, valueGap, ruleTop, spacing, rule,
 }: {
   d: Design
   plan: PdfPlan
@@ -488,6 +557,8 @@ function RuledDetails({
   valueGap: number
   ruleTop: number
   spacing: number
+  /** A solid rule, where the design's isn't its gradient. */
+  rule?: { color: string; height: number }
 }) {
   const cols: [string, string, number][] = [
     ['Gravação', recordingLabel(plan.recordingDate) || 'Data a confirmar', x[0]],
@@ -504,10 +575,20 @@ function RuledDetails({
         </View>
       ))}
       <View style={{ position: 'absolute', top: ruleTop, left: X0 }}>
-        <Gradient stops={d.gradient ?? [d.accent, d.accent]} width={X1 - X0} height={4} />
+        {rule ? (
+          <View style={{ width: X1 - X0, height: rule.height, backgroundColor: rule.color }} />
+        ) : (
+          <Gradient stops={d.gradient ?? [d.accent, d.accent]} width={X1 - X0} height={4} />
+        )}
       </View>
     </>
   )
+}
+
+/** CFMOTO's header and page numbers, measured from its plan. */
+const CF = {
+  logoTop: 34.5, logoLeft: 53.2, logoSpacing: -1.85, angolaTop: 68.5, angolaLeft: 208, angolaSpacing: 1.2, subtitleTop: 105.5, subtitleSpacing: 1.63, detailsTop: 141, valueGap: 5.2, labelSpacing: 0.67,
+  pageTop: 790, totalTop: 800, totalWidth: 12.5,
 }
 
 /** DermeVet's header, measured from its plan. */
@@ -603,6 +684,26 @@ function Header({ d, plan }: { d: Design; plan: PdfPlan }) {
           <RuledDetails d={d} plan={plan} x={[X0, 225.6, 299.3, 448]} top={DV.detailsTop} valueGap={DV.valueGap} ruleTop={181} spacing={DV.labelSpacing} />
         </View>
       )
+    case 'cfmoto':
+      // The name is set in type, as in the original: "CFMOTO" large, "ANGOLA" small in blue.
+      return (
+        <View style={{ height: 182.2, position: 'relative' }}>
+          <Text style={{ position: 'absolute', top: CF.logoTop, left: CF.logoLeft, fontFamily: 'BarlowCondensed', fontWeight: 800, fontSize: 54, letterSpacing: CF.logoSpacing, color: d.strong, ...slant(d) }}>
+            CFMOTO
+          </Text>
+          <Text style={{ position: 'absolute', top: CF.angolaTop, left: CF.angolaLeft, fontFamily: 'BarlowCondensed', fontWeight: 800, fontSize: 20, letterSpacing: CF.angolaSpacing, color: d.accent, ...slant(d) }}>
+            ANGOLA
+          </Text>
+          <Text style={{ position: 'absolute', top: CF.subtitleTop, left: X0, fontFamily: 'Barlow', fontWeight: 600, fontSize: 10, letterSpacing: CF.subtitleSpacing, color: d.accent }}>
+            {subtitle.toUpperCase()}
+          </Text>
+          <InnoWebStacked />
+          <RuledDetails
+            d={d} plan={plan} x={[X0, 215, 288.9, 458.4]} top={CF.detailsTop} valueGap={CF.valueGap} ruleTop={179.2}
+            spacing={CF.labelSpacing} rule={{ color: d.strong, height: 3 }}
+          />
+        </View>
+      )
     case 'espaco-luanda':
       return (
         <View style={{ position: 'relative' }}>
@@ -629,6 +730,22 @@ function Header({ d, plan }: { d: Design; plan: PdfPlan }) {
 }
 
 function Tag({ d, filled, children }: { d: Design; filled: boolean; children: string }) {
+  if (d.slantTags) {
+    // CFMOTO: a slanted box (the shape only; the italic text stays upright in its own font).
+    return (
+      <View style={{ height: d.m?.tagHeight ?? 18.75, paddingHorizontal: 9.3, justifyContent: 'center', marginRight: d.m?.tagGap ?? 4.9, position: 'relative' }}>
+        <View
+          style={{
+            position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, transform: 'skewX(-10deg)',
+            backgroundColor: filled ? d.tagFill : 'transparent', borderWidth: filled ? 0 : 0.75, borderColor: d.tagLine,
+          }}
+        />
+        <Text style={{ fontFamily: d.body, fontWeight: 700, fontSize: 7.2, letterSpacing: d.m?.tagSpacing ?? 0.5, color: filled ? d.tagFillText : d.tagLineText, ...slant(d) }}>
+          {children.toUpperCase()}
+        </Text>
+      </View>
+    )
+  }
   if (d.capsTags) {
     // Oluango and DermeVet: small capitals; Oluango's filled tag is a gradient pill.
     const gradient = filled && d.tagGradient
@@ -760,7 +877,7 @@ function VideoBlock({ d, v, top }: { d: Design; v: PdfVideo; top: number }) {
       >
         {/* Never squeezed: a text taller than the column overflows it evenly. */}
         <View style={{ flexShrink: 0 }}>
-        <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 17, color: d.heading, marginBottom: d.m?.titleBottom ?? 8 }}>
+        <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: d.titleSize ?? 17, color: d.heading, marginBottom: d.m?.titleBottom ?? 8, ...slant(d) }}>
           {/* The creative has no number: its page is headed "O criativo". */}
           {creative ? null : <Text style={{ fontSize: d.numberSize ?? 30, color: d.accent }}>{v.position}</Text>}
           {creative ? null : d.m?.numberGap ?? '\u00a0 '}
@@ -786,6 +903,24 @@ function VideoBlock({ d, v, top }: { d: Design; v: PdfVideo; top: number }) {
 }
 
 function PageNumber({ d }: { d: Design }) {
+  const two = (n: number) => String(n).padStart(2, '0')
+  if (d.pageTotal) {
+    // "02/05": two texts, so each keeps its own size on the one baseline.
+    return (
+      <>
+        <Text
+          fixed
+          style={{ position: 'absolute', top: CF.pageTop, right: 595.28 - X1 + CF.totalWidth, fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 20, color: d.strong, ...slant(d) }}
+          render={({ pageNumber }) => two(pageNumber)}
+        />
+        <Text
+          fixed
+          style={{ position: 'absolute', top: CF.totalTop, right: 595.28 - X1, fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 10, color: d.pageNumber, ...slant(d) }}
+          render={({ totalPages }) => `/${two(totalPages)}`}
+        />
+      </>
+    )
+  }
   return (
     <Text
       fixed
@@ -835,7 +970,7 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
     <Document title={`${plan.clientName}: plano de conteúdo, ${monthLabel(plan.month)}`} author="InnoWeb Soluções" language="pt-PT">
       <Page size="A4" style={{ ...pageStyle, paddingBottom: 26 }}>
         <Header d={d} plan={plan} />
-        {!['espaco-luanda', 'oluango', 'dermevet'].includes(plan.theme) && <Details d={d} plan={plan} />}
+        {!['espaco-luanda', 'oluango', 'dermevet', 'cfmoto'].includes(plan.theme) && <Details d={d} plan={plan} />}
 
         <View
           style={{ paddingLeft: X0, paddingRight: 595.28 - X1 + (d.m?.textRight ?? 0), marginTop: d.m?.contentTop ?? (plan.theme === 'espaco-luanda' ? 19 : 29) }}
@@ -894,7 +1029,7 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
                     <View
                       key={label}
                       wrap={false}
-                      style={{ flexDirection: 'row', paddingVertical: d.m?.needsPadV ?? 8, borderBottomWidth: 0.75, borderBottomColor: d.rule }}
+                      style={{ flexDirection: 'row', paddingTop: d.m?.needsPadV ?? 8, paddingBottom: d.m?.needsPadBottom ?? d.m?.needsPadV ?? 8, borderBottomWidth: 0.75, borderBottomColor: d.rule }}
                     >
                       <Text style={{ width: 76, fontFamily: d.body, fontWeight: 700, fontSize: 10.4, color: d.needsLabel, marginTop: d.m?.needsLabelTop ?? 2 }}>
                         {label}
@@ -909,7 +1044,7 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
                             <View key={ii} style={{ flexDirection: 'row', marginTop: ii === 0 ? 0 : d.m?.needsItemGap ?? 5 }}>
                               <View
                                 style={{
-                                  width: d.m?.bulletSize ?? 4, height: d.m?.bulletSize ?? 4, borderRadius: (d.m?.bulletSize ?? 4) / 2,
+                                  width: d.m?.bulletSize ?? 4, height: d.m?.bulletSize ?? 4, borderRadius: d.squareBullets ? 0 : (d.m?.bulletSize ?? 4) / 2,
                                   backgroundColor: d.bullet, marginTop: d.m?.needsBulletTop ?? 5.5, marginRight: 13 - (d.m?.bulletSize ?? 4),
                                 }}
                               />

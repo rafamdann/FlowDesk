@@ -30,6 +30,7 @@ const THEMES: { id: PlanTheme; label: string }[] = [
   { id: 'sra-tasca', label: 'Sra. Tasca' },
   { id: 'oluango', label: 'Oluango Rentals' },
   { id: 'dermevet', label: 'DermeVet' },
+  { id: 'cfmoto', label: 'CFMOTO Angola' },
 ]
 
 const inputCls =

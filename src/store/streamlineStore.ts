@@ -5,7 +5,7 @@ import { useAuthStore } from './authStore'
 // The streamline process: per client, two batches a month, each a flow of
 // steps. See supabase/migrations/20261210030000_streamline_process.sql.
 
-export type PlanTheme = 'okulya' | 'bessangana' | 'espaco-luanda' | 'sra-tasca' | 'oluango' | 'dermevet'
+export type PlanTheme = 'okulya' | 'bessangana' | 'espaco-luanda' | 'sra-tasca' | 'oluango' | 'dermevet' | 'cfmoto'
 
 export interface StreamlineClient {
   id: string
