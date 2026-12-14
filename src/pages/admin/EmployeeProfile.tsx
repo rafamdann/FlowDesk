@@ -18,6 +18,7 @@ import { Bold, Italic, List, ListOrdered, Heading2 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { Avatar } from '../../components/shared/Avatar'
 import { EditEmployeeDialog } from '../../components/shared/EditEmployeeDialog'
+import type { Employee } from '../../types'
 import { themeVars } from '../../lib/personColor'
 import { WorkLog } from '../../components/worklog/WorkLog'
 
@@ -177,6 +178,10 @@ export function EmployeeProfile() {
 
       {editing && <EditEmployeeDialog employee={emp} onClose={() => setEditing(false)} />}
 
+      {/* Which of the owner's own tabs they may use. The owner's to set and
+          to see: an employee never sees this, and only the owner can write it. */}
+      {isOwner && <AccessToggles employee={emp} />}
+
       {/* The tabs wrap on a phone rather than running off the edge; a
           row that scrolled sideways was what let the whole page scroll
           sideways. */}
@@ -322,6 +327,60 @@ export function EmployeeProfile() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** The owner's toggles for an employee's access to the Streamline process and the Social tab. */
+function AccessToggles({ employee }: { employee: Employee }) {
+  const { t } = useT()
+  const updateEmployee = useEmployeeStore((s) => s.updateEmployee)
+  const [saving, setSaving] = useState<null | 'canStreamline' | 'canSocial'>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const toggle = async (key: 'canStreamline' | 'canSocial') => {
+    setSaving(key)
+    setError(null)
+    try {
+      await updateEmployee(employee.id, { [key]: !employee[key] })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  const row = (key: 'canStreamline' | 'canSocial', label: string, hint: string) => {
+    const on = !!employee[key]
+    return (
+      <div className="flex items-center gap-3 min-w-[15rem] flex-1">
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-text-main">{label}</p>
+          <p className="text-xs text-text-muted">{hint}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={label}
+          disabled={saving !== null}
+          onClick={() => toggle(key)}
+          className={`relative w-9 h-5 rounded-full flex-shrink-0 transition-colors disabled:opacity-60 ${on ? 'bg-primary' : 'bg-border'}`}
+        >
+          <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : ''}`} />
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="bg-surface rounded-xl border border-border px-5 py-4 mb-5">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-text-subtle mb-3">{t('access_title')}</p>
+      <div className="flex flex-wrap gap-x-8 gap-y-3">
+        {row('canStreamline', t('nav_streamline'), t('access_streamlineHint'))}
+        {row('canSocial', t('nav_social'), t('access_socialHint'))}
+      </div>
+      {error && <p className="text-xs text-danger mt-2">{error}</p>}
     </div>
   )
 }

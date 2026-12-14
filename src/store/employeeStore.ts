@@ -60,6 +60,8 @@ function toEmployee(row: any): Employee {
     projectIds: (row.project_members ?? []).map((m: any) => m.project_id),
     // Null until somebody picks one; they are drawn in the default until then.
     calendarColor: row.calendar_color ?? null,
+    canStreamline: row.can_streamline ?? false,
+    canSocial: row.can_social ?? false,
   }
 }
 
@@ -97,7 +99,7 @@ export const useEmployeeStore = create<EmployeeState>()((set, get) => ({
      * never as a requirement.
      */
     const COLS =
-      'id, email, name, role, avatar_initials, join_date, job_title, department, manager_id, project_id, is_active, project_members(project_id)'
+      'id, email, name, role, avatar_initials, join_date, job_title, department, manager_id, project_id, is_active, can_streamline, can_social, project_members(project_id)'
     const withColour = await supabase.from('users').select(`${COLS}, calendar_color`).order('name')
     const res = withColour.error
       ? await supabase.from('users').select(COLS).order('name')
@@ -198,6 +200,8 @@ export const useEmployeeStore = create<EmployeeState>()((set, get) => ({
     if (updates.avatarInitials !== undefined) patch.avatar_initials = updates.avatarInitials
     if (updates.projectId !== undefined) patch.project_id = updates.projectId
     if (updates.calendarColor !== undefined) patch.calendar_color = updates.calendarColor
+    if (updates.canStreamline !== undefined) patch.can_streamline = updates.canStreamline
+    if (updates.canSocial !== undefined) patch.can_social = updates.canSocial
 
     // Surfaced rather than swallowed: a write that RLS or a missing column
     // refuses used to leave the screen showing the new value and the database

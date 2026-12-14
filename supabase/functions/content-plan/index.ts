@@ -1,7 +1,7 @@
 // The content plan builder's AI, for the Streamline process.
 //
 // Actions, each saved straight to the database with the caller's own session
-// (the tables are owner-only, so the policies do the access check too):
+// (the tables are the owner's and permitted employees', so the policies do the access check too):
 //   review   { videoId, lang }  check one video against the rules; if nothing
 //                               refuses it, approve it and rewrite its text.
 //   approve  { videoId }        a person approves a refused video anyway; the
@@ -151,8 +151,10 @@ Deno.serve(async (req) => {
   } = await db.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''))
   if (userErr || !user) return json({ error: `Invalid session: ${userErr?.message ?? 'no user'}` }, 401)
 
-  const { data: profile } = await db.from('users').select('is_owner').eq('id', user.id).single()
-  if (!profile?.is_owner) return json({ error: 'Only the owner can use the content plan builder.' }, 403)
+  // The owner, or an employee the owner has given the Streamline process to.
+  const { data: profile } = await db.from('users').select('is_owner, can_streamline, is_active').eq('id', user.id).single()
+  if (!profile?.is_owner && !(profile?.can_streamline && profile?.is_active !== false))
+    return json({ error: 'You do not have access to the Streamline process.' }, 403)
 
   let body: Row
   try {

@@ -5,7 +5,7 @@ import {
   ListTodo, Users, FolderOpen,
   CheckSquare, Wrench, BookOpen, MessageCircle, MessageSquare, StickyNote, Sparkles,
   LogOut, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, ExternalLink, Settings,
-  LayoutGrid, Pencil, Share2, Workflow,
+  LayoutGrid, Share2, Workflow,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useProjectStore, homeProject } from '../../store/projectStore'
@@ -71,6 +71,13 @@ export function Sidebar() {
           { key: 'resources' as const, to: '/employee/resources', label: t('nav_resources'), icon: <FolderOpen size={18} /> },
           { key: 'notes' as const, to: '/employee/notes', label: t('nav_notes'), icon: <StickyNote size={18} /> },
           { key: 'toolbox' as const, to: '/employee/toolbox', label: t('nav_toolbox'), icon: <Wrench size={18} /> },
+          // The owner's own tabs, for employees the owner has given them to.
+          ...(currentUser?.canStreamline
+            ? [{ key: 'streamline' as const, to: '/employee/streamline', label: t('nav_streamline'), icon: <Workflow size={18} /> }]
+            : []),
+          ...(currentUser?.canSocial
+            ? [{ key: 'social' as const, to: '/employee/social', label: t('nav_social'), icon: <Share2 size={18} /> }]
+            : []),
         ]),
     ...toolNav,
   ]
@@ -125,7 +132,7 @@ export function Sidebar() {
     })
   }
   const dragProps = (item: NavItem, list: ListName) => ({
-    draggable: !editing,
+    draggable: true,
     onDragStart: (e: React.DragEvent) => {
       e.dataTransfer.effectAllowed = 'move'
       e.dataTransfer.setData('text/plain', item.label)
@@ -162,58 +169,6 @@ export function Sidebar() {
         {renderNavItem(item, mini)}
       </div>
     )
-  }
-
-  // ─── Editing ──────────────────────────────────────────────────────────────
-  // Edit, tick what belongs in the main bar, Save. Only the tabs shown here
-  // are touched: an admin's choice about project tabs survives an edit made
-  // on the projects list, where those tabs are not shown. Order is kept.
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState<Set<SidebarKey>>(new Set())
-  const [saving, setSaving] = useState(false)
-  const [saveFailed, setSaveFailed] = useState(false)
-  const startEditing = () => {
-    setDraft(new Set(mainNav.map((item) => item.key)))
-    setSaveFailed(false)
-    setEditing(true)
-    // Ticking needs the names, which the collapsed rail has no room for.
-    setCollapsed(false)
-  }
-  const toggleDraft = (key: SidebarKey) =>
-    setDraft((prev) => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  const saveEditing = async () => {
-    const { main, extras } = fullLayout()
-    const shown = new Set(allNav.map((item) => item.key))
-    const keep = (k: SidebarKey) => !shown.has(k) || draft.has(k)
-    const nextMain = [
-      ...main.filter(keep),
-      // Newly ticked: to the end of the main bar, in the order they were in Extras.
-      ...extras.filter((k) => shown.has(k) && draft.has(k)),
-    ]
-    const next = {
-      main: nextMain,
-      // Newly unticked: to the end of Extras.
-      extras: [...extras.filter((k) => !nextMain.includes(k)), ...main.filter((k) => !keep(k))],
-    }
-    setSaving(true)
-    setSaveFailed(false)
-    setSaving(true)
-    setSaveFailed(false)
-    try {
-      await useSidebarStore.getState().save(next)
-      setEditing(false)
-    } catch {
-      // Already in place on this computer; said out loud that the account
-      // did not take it, rather than looking saved when it is not.
-      setSaveFailed(true)
-    } finally {
-      setSaving(false)
-    }
   }
 
   // Inside a project, chat stays inside it, so opening it does not leave it.
@@ -433,43 +388,7 @@ export function Sidebar() {
 
       {/* Nav */}
       <nav className={`flex-1 py-4 space-y-0.5 overflow-y-auto ${mini ? 'px-2' : 'px-3'}`}>
-        {editing ? (
-          <div className="space-y-0.5">
-            <p className="px-2 pb-2 text-xs text-text-subtle">{t('ui_sidebarPickHint')}</p>
-            {[...mainNav, ...extrasNav].map((item) => (
-              <label
-                key={item.key}
-                className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-text-main hover:bg-surface-2 cursor-pointer select-none"
-              >
-                <input
-                  type="checkbox"
-                  checked={draft.has(item.key)}
-                  onChange={() => toggleDraft(item.key)}
-                  className="w-4 h-4 accent-primary flex-shrink-0"
-                />
-                <span className="text-text-muted flex-shrink-0">{item.icon}</span>
-                <span className="truncate">{item.label}</span>
-              </label>
-            ))}
-            {saveFailed && <p className="px-2 pt-1 text-xs text-danger">{t('ui_sidebarSaveFailed')}</p>}
-            <div className="flex gap-2 pt-3 px-1">
-              <button
-                onClick={saveEditing}
-                disabled={saving}
-                className="flex-1 py-2 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-dark transition-colors disabled:opacity-60"
-              >
-                {t('ui_save')}
-              </button>
-              <button
-                onClick={() => setEditing(false)}
-                className="flex-1 py-2 rounded-lg border border-border text-xs text-text-muted hover:text-text-main hover:border-primary/50 transition-colors"
-              >
-                {t('ui_cancel')}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
+        <>
             {mainNav.map((item) => renderDraggable(item, 'main', mini))}
 
             {/* Extras: whatever is not in the main bar, in a folder that
@@ -525,27 +444,8 @@ export function Sidebar() {
               </div>
             )}
 
-          </>
-        )}
+        </>
       </nav>
-
-      {/* Choosing what is in the main bar. Pinned at the bottom of the panel,
-          above the footer, so it stays in the same place however long the
-          list is. Hidden while editing: Save and Cancel are the way out. */}
-      {!editing && (
-        <div className={`pb-1 ${mini ? 'px-2' : 'px-3'}`}>
-          <button
-            onClick={startEditing}
-            title={mini ? t('ui_editSidebar') : undefined}
-            className={`w-full flex items-center rounded-lg text-xs text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors ${
-              mini ? 'justify-center h-9' : 'gap-2 px-3 py-2'
-            }`}
-          >
-            <Pencil size={13} />
-            {!mini && t('ui_editSidebar')}
-          </button>
-        </div>
-      )}
 
       {/* Notifications + language + user */}
       <div className={`border-t border-border py-3 space-y-2 ${mini ? 'px-2' : 'px-3'}`}>
@@ -647,7 +547,6 @@ export function Sidebar() {
         <button
           onClick={() => {
             setCollapsed((v) => !v)
-            setEditing(false)
           }}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className={`hidden md:flex w-full items-center rounded-lg text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors ${

@@ -110,6 +110,18 @@ function ProtectedRoute({
   return <>{children}</>
 }
 
+/**
+ * An employee's way into the Streamline process or the Social tab: only with
+ * the owner's toggle on (the database checks the same; this only keeps the
+ * page from opening empty).
+ */
+function AccessRoute({ need, children }: { need: 'streamline' | 'social'; children: React.ReactNode }) {
+  const currentUser = useAuthStore((s) => s.currentUser)
+  const allowed = need === 'streamline' ? currentUser?.canStreamline : currentUser?.canSocial
+  if (!allowed) return <Navigate to="/employee/tasks" replace />
+  return <>{children}</>
+}
+
 function AppInitializer({ children }: { children: React.ReactNode }) {
   const authStatus = useAuthStore(s => s.status)
   const initAuth = useAuthStore(s => s.initialize)
@@ -279,6 +291,14 @@ export default function App() {
               <Route path="notes" element={<MyNotes />} />
               <Route path="resources" element={<MyResources />} />
             </Route>
+
+            {/* The owner's Streamline process and Social tab, for employees the owner has given them to. */}
+            <Route path="streamline" element={<AccessRoute need="streamline"><StreamlineProcess /></AccessRoute>} />
+            <Route
+              path="streamline/plan/:clientId/:month/:half"
+              element={<AccessRoute need="streamline"><ContentPlanBuilder /></AccessRoute>}
+            />
+            <Route path="social" element={<AccessRoute need="social"><SocialCalendar /></AccessRoute>} />
 
             <Route path="chat" element={<Chat />} />
             <Route path="toolbox" element={<Toolbox />} />

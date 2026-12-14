@@ -78,7 +78,7 @@ async function fetchProfile(userId: string): Promise<User | null> {
   // and there is no project picker on their side to get it from.
   const { data, error } = await supabase
     .from('users')
-    .select('id, email, name, role, avatar_initials, join_date, project_id, is_owner')
+    .select('id, email, name, role, avatar_initials, join_date, project_id, is_owner, can_streamline, can_social')
     .eq('id', userId)
     .single()
 
@@ -93,6 +93,8 @@ async function fetchProfile(userId: string): Promise<User | null> {
     joinDate: data.join_date,
     projectId: data.project_id ?? null,
     isOwner: data.is_owner ?? false,
+    canStreamline: data.can_streamline ?? false,
+    canSocial: data.can_social ?? false,
   }
   writeCachedProfile(profile)
   return profile

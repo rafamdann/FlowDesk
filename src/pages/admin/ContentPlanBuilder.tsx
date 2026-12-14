@@ -6,6 +6,7 @@ import {
   RefreshCw, Settings2, Sparkles, Trash2, X,
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
+import { useArea } from '../../components/streamline/area'
 import type { TranslationKey } from '../../i18n/translations'
 import {
   useStreamlineStore, PLAN_SIZE, type NeedItem, type PlanNeeds, type PlanTheme, type StreamlineClient,
@@ -95,6 +96,8 @@ export function ContentPlanBuilder() {
   const { clientId = '', month = '', half: halfParam = '1' } = useParams()
   const half = (halfParam === '2' ? 2 : 1) as 1 | 2
   const { t, lang, dateLocale } = useT()
+  // Back to the Streamline page on whichever side this was opened from.
+  const area = useArea()
   const loaded = useStreamlineStore((s) => s.loaded)
   const load = useStreamlineStore((s) => s.load)
   const openPlan = useStreamlineStore((s) => s.openPlan)
@@ -140,7 +143,7 @@ export function ContentPlanBuilder() {
 
   return (
     <div className="animate-fade-in max-w-5xl">
-      <Link to="/admin/streamline" className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-main mb-3">
+      <Link to={`${area}/streamline`} className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-main mb-3">
         <ArrowLeft size={13} />
         {t('cp_back')}
       </Link>

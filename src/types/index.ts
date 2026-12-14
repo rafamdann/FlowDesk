@@ -11,6 +11,10 @@ export interface User {
   joinDate: string
   /** The project this user belongs to. Always null for admins, who see all. */
   projectId?: string | null
+  /** An employee the owner has given the Streamline process to (the owner always has it). */
+  canStreamline?: boolean
+  /** An employee the owner has given the Social tab to (the owner always has it). */
+  canSocial?: boolean
 }
 
 export interface Employee extends User {

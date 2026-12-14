@@ -17,7 +17,7 @@ export function Layout() {
   // Its own page, the calendar tab of somebody's profile, or the Social tab's calendar.
   const isCalendar =
     location.pathname.endsWith('/calendar') ||
-    location.pathname.endsWith('/admin/social') ||
+    location.pathname.endsWith('/social') ||
     new URLSearchParams(location.search).get('tab') === 'calendar' ||
     new URLSearchParams(location.search).get('period') === 'calendar'
 

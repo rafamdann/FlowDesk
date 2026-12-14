@@ -17,6 +17,7 @@ import type { TranslationKey } from '../../i18n/translations'
 import { SocialEditorModal } from '../../components/streamline/SocialEditor'
 import { ClientPicker, PAGE_TITLE } from '../../components/streamline/ClientPicker'
 import { clientMonths, monthKey, stepsDone } from '../../components/streamline/batchProgress'
+import { useArea, useSocialAccess } from '../../components/streamline/area'
 
 const inputCls =
   'w-full h-9 px-2.5 rounded-lg border border-border bg-surface text-xs text-text-main placeholder:text-text-subtle focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20'
@@ -151,7 +152,8 @@ function BatchFlow({
   /** The content plan's reference video for each number, to compare with the new one. */
   const referenceOf = (position: number) => planVideos.find((p) => p.position === position)?.link || null
   const navigate = useNavigate()
-  const openBuilder = () => navigate(`/admin/streamline/plan/${client.id}/${month}/${half}`)
+  const area = useArea()
+  const openBuilder = () => navigate(`${area}/streamline/plan/${client.id}/${month}/${half}`)
   const me = useAuthStore((s) => s.currentUser?.id ?? null)
   const save = (patch: Parameters<typeof updateBatch>[3]) => updateBatch(client.id, month, half, patch)
 
@@ -822,6 +824,8 @@ function VideoDialog({
 }: { video: StreamlineVideo; number: number; reference: string | null; onClose: () => void }) {
   const { t, dateLocale } = useT()
   const { setApproval, addFeedback, setRejected, setVideoUrl, setNoteResolved, prepareSocialPost } = useStreamlineStore()
+  // Posting to Innoweb Social belongs to the Social tab: only for those who have it.
+  const social = useSocialAccess()
   const client = useStreamlineStore((s) => {
     const batch = s.batches.find((b) => b.id === video.batchId)
     return s.clients.find((c) => c.id === batch?.clientId)
@@ -859,7 +863,7 @@ function VideoDialog({
           // cannot be made (client not linked, no video link yet), the pop-up says why instead of nothing.
           const ready = useStreamlineStore.getState().videos.find((v) => v.id === video.id)
           if (
-            kind === 'external' && !at && ready?.externalApprovedAt &&
+            social && kind === 'external' && !at && ready?.externalApprovedAt &&
             !['scheduled', 'published', 'partial'].includes(ready.socialStatus ?? '')
           )
             prepareSocialPost(video.id)
@@ -1014,7 +1018,7 @@ function VideoDialog({
           </div>
         )}
 
-        <SocialSection video={video} clientName={client?.name ?? ''} linked={!!client?.socialBrandId} />
+        {social && <SocialSection video={video} clientName={client?.name ?? ''} linked={!!client?.socialBrandId} />}
 
         <h4 className="text-text-main text-sm font-medium mb-2">{t('sl_feedback')}</h4>
         <div className="flex-1 min-h-0 overflow-y-auto space-y-2 mb-3">

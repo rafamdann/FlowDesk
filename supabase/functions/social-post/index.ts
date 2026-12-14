@@ -1,6 +1,6 @@
 // Streamline × Innoweb Social: FlowDesk's side of the API (see Innoweb Social's docs/api/flowdesk-integration.md).
 //
-// Actions (owner only; the Innoweb Social API key never leaves this function):
+// Actions (the owner, or employees with the Social tab; the Innoweb Social API key never leaves this function):
 //   brands    {}                                 Innoweb Social's brands and their accounts, to link clients
 //   link      { clientId, brandId, accountIds? } link a client to its brand (accountIds null: every video account)
 //   draft     { videoId }                        write the caption, title and hashtags, set the date, make or
@@ -78,8 +78,10 @@ Deno.serve(async (req) => {
   })
   const { data: { user } } = await db.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''))
   if (!user) return json({ error: 'Invalid session' }, 401)
-  const { data: profile } = await db.from('users').select('is_owner').eq('id', user.id).single()
-  if (!profile?.is_owner) return json({ error: 'Only the owner can post to Innoweb Social.' }, 403)
+  // The owner, or an employee the owner has given the Social tab to.
+  const { data: profile } = await db.from('users').select('is_owner, can_social, is_active').eq('id', user.id).single()
+  if (!profile?.is_owner && !(profile?.can_social && profile?.is_active !== false))
+    return json({ error: 'You do not have access to the Social tab.' }, 403)
 
   let body: Row
   try {
