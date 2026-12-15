@@ -5,7 +5,7 @@ import { useAuthStore } from './authStore'
 // The streamline process: per client, two batches a month, each a flow of
 // steps. See supabase/migrations/20261210030000_streamline_process.sql.
 
-export type PlanTheme = 'okulya' | 'bessangana' | 'espaco-luanda' | 'sra-tasca' | 'oluango' | 'dermevet' | 'cfmoto'
+export type PlanTheme = 'okulya' | 'bessangana' | 'espaco-luanda' | 'sra-tasca' | 'oluango' | 'dermevet' | 'cfmoto' | 'primepet'
 
 export interface StreamlineClient {
   id: string
@@ -51,6 +51,8 @@ export interface StreamlinePlan {
   pdfPath: string | null
   pdfBuiltAt: string | null
   imported: boolean
+  /** The PDF's design where it is not the client's own (DermeVet's plans in Prime Pet's); null is the client's. */
+  design: PlanTheme | null
 }
 
 export interface Finding {
@@ -244,6 +246,7 @@ const toPlan = (r: any): StreamlinePlan => ({
   pdfPath: r.pdf_path,
   pdfBuiltAt: r.pdf_built_at,
   imported: !!r.imported,
+  design: r.design ?? null,
 })
 const toPlanVideo = (r: any): StreamlinePlanVideo => ({
   id: r.id,
@@ -343,7 +346,7 @@ const clientColumns: Record<keyof ClientPatch, string> = {
   theme: 'theme',
 }
 
-export type PlanPatch = Partial<Pick<StreamlinePlan, 'recordingTime' | 'location' | 'videographer' | 'note' | 'summary' | 'needs'>>
+export type PlanPatch = Partial<Pick<StreamlinePlan, 'recordingTime' | 'location' | 'videographer' | 'note' | 'summary' | 'needs' | 'design'>>
 const planColumns: Record<keyof PlanPatch, string> = {
   recordingTime: 'recording_time',
   location: 'location',
@@ -351,6 +354,7 @@ const planColumns: Record<keyof PlanPatch, string> = {
   note: 'note',
   summary: 'summary',
   needs: 'needs',
+  design: 'design',
 }
 
 export type PlanVideoPatch = Partial<

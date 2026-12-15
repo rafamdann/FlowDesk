@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { useT } from '../../i18n/useT'
 import { useArea } from '../../components/streamline/area'
+import { designLists } from '../../components/streamline/designLists'
 import type { TranslationKey } from '../../i18n/translations'
 import {
   useStreamlineStore, PLAN_SIZE, type NeedItem, type PlanNeeds, type PlanTheme, type StreamlineClient,
@@ -15,8 +16,8 @@ import {
 
 // What each video is for, and what it shows: fixed lists, so the PDF's
 // legend and tags always read the same.
-const PURPOSES = ['Humor', 'Artístico', 'Pessoas', 'Interação', 'Culinário', 'Festivo', 'Curiosidade']
-const SUBJECTS = ['Comida', 'Bebidas', 'Espaço', 'Combinação']
+/** A list with the value already chosen in it, so changing a plan's design never blanks a video. */
+const withCurrent = (list: string[], value: string | null) => (value && !list.includes(value) ? [...list, value] : list)
 /** No purpose may cover more than this many videos of a plan. */
 const MAX_PER_PURPOSE = 4
 
@@ -33,6 +34,15 @@ const THEMES: { id: PlanTheme; label: string }[] = [
   { id: 'dermevet', label: 'DermeVet' },
   { id: 'cfmoto', label: 'CFMOTO Angola' },
 ]
+
+/**
+ * A second design a client's plans can be exported in, from the toggle by the
+ * PDF button: DermeVet's plans in Prime Pet's. The client stays the same
+ * everywhere else.
+ */
+const ALT_DESIGN: Partial<Record<PlanTheme, { id: PlanTheme; label: string }>> = {
+  dermevet: { id: 'primepet', label: 'Prime Pet' },
+}
 
 const inputCls =
   'w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -403,6 +413,14 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
   const lookupReel = useStreamlineStore((s) => s.lookupReel)
   const busy = useStreamlineStore((s) => s.busy[video.id])
   const save = (patch: Parameters<typeof update>[1]) => update(video.id, patch)
+  // The purposes and subjects of the design the plan is exported in.
+  const design = useStreamlineStore((s) => {
+    const plan = s.plans.find((p) => p.id === video.planId)
+    const batch = plan ? s.batches.find((b) => b.id === plan.batchId) : undefined
+    const client = batch ? s.clients.find((c) => c.id === batch.clientId) : undefined
+    return plan?.design ?? client?.theme ?? null
+  })
+  const lists = designLists(design)
   // A new Instagram link is looked up straight away: cover, account, likes.
   const autoTried = useRef(false)
   useEffect(() => {
@@ -471,7 +489,7 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
               <span className={labelCls}>{t('cp_purpose')}</span>
               <select value={video.purpose ?? ''} onChange={(e) => save({ purpose: e.target.value || null })} className={inputCls}>
                 <option value="">{t('cp_choose')}</option>
-                {PURPOSES.map((p) => (
+                {withCurrent(lists.purposes, video.purpose).map((p) => (
                   <option key={p} value={p}>
                     {p}
                   </option>
@@ -482,7 +500,7 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
               <span className={labelCls}>{t('cp_subject')}</span>
               <select value={video.subject ?? ''} onChange={(e) => save({ subject: e.target.value || null })} className={inputCls}>
                 <option value="">{t('cp_choose')}</option>
-                {SUBJECTS.map((p) => (
+                {withCurrent(lists.subjects, video.subject).map((p) => (
                   <option key={p} value={p}>
                     {p}
                   </option>
@@ -780,10 +798,18 @@ function PdfCard({
     (plan.imported || !!creative) &&
     items.every((v) => v.status === 'approved' && v.title && v.idea && v.why && v.needs && v.purpose)
 
-  const fileName = async () => (await import('../../components/streamline/planPdf')).planFileName(client.name, month, half)
+  const updatePlan = useStreamlineStore((s) => s.updatePlan)
+  // The design this plan is exported in: the client's own, or its second one.
+  const alt = client.theme ? ALT_DESIGN[client.theme] : undefined
+  const design = (alt && plan.design === alt.id ? alt.id : client.theme) ?? null
+  const altOn = !!alt && design === alt.id
+  // The name on the PDF and its file: the second design's own brand.
+  const pdfName = altOn ? alt!.label : client.name
+
+  const fileName = async () => (await import('../../components/streamline/planPdf')).planFileName(pdfName, month, half)
 
   const build = async () => {
-    if (!client.theme) return
+    if (!client.theme || !design) return
     setBuilding(true)
     setBuildError(null)
     try {
@@ -815,8 +841,8 @@ function PdfCard({
         }),
       )
       const blob = await buildPlanPdf({
-        theme: client.theme,
-        clientName: client.theme === 'bessangana' ? 'Bessangana' : client.name,
+        theme: design,
+        clientName: altOn ? pdfName : client.theme === 'bessangana' ? 'Bessangana' : client.name,
         month,
         recordingDate,
         time: plan.recordingTime ?? '',
@@ -827,7 +853,7 @@ function PdfCard({
         needs: plan.needs,
         videos: withFrames,
       })
-      await savePdf(plan.id, blob, planFileName(client.name, month, half))
+      await savePdf(plan.id, blob, planFileName(pdfName, month, half))
     } catch (e) {
       console.warn('[content plan] PDF failed:', e)
       setBuildError((e as Error).message || String(e))
@@ -846,6 +872,25 @@ function PdfCard({
     <section className="bg-surface rounded-xl border border-border p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold text-text-main flex-1">PDF</h2>
+        {alt && (
+          // Left: the client's own design (the usual one). Right: the second one.
+          <div className="flex items-center gap-2 mr-1 text-xs">
+            <span className={altOn ? 'text-text-muted' : 'font-semibold text-text-main'}>{THEMES.find((x) => x.id === client.theme)?.label}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={altOn}
+              aria-label={t('cp_designToggle').replace('{name}', alt.label)}
+              title={t('cp_designToggle').replace('{name}', alt.label)}
+              disabled={building}
+              onClick={() => updatePlan(plan.id, { design: altOn ? null : alt.id })}
+              className={`relative w-9 h-5 rounded-full flex-shrink-0 transition-colors disabled:opacity-60 ${altOn ? 'bg-primary' : 'bg-border'}`}
+            >
+              <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${altOn ? 'translate-x-4' : ''}`} />
+            </button>
+            <span className={altOn ? 'font-semibold text-text-main' : 'text-text-muted'}>{alt.label}</span>
+          </div>
+        )}
         {plan.pdfPath && (
           <>
             <button onClick={() => open(false)} className={btnSecondary}>

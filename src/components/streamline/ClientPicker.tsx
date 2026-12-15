@@ -14,6 +14,7 @@ const BRAND: Record<PlanTheme, string> = {
   oluango: '#F07A2A',
   dermevet: '#0F8B8D',
   cfmoto: '#0A4D8C',
+  primepet: '#8DC63F',
 }
 
 /**
