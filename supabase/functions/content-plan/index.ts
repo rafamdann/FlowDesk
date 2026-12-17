@@ -66,6 +66,48 @@ const instagramCode = (link: string): string | null => {
 // Prompts
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// The client's kind of business: the prompts are written for it
+// ---------------------------------------------------------------------------
+
+/**
+ * Restaurants and cafés, or a pet business. DermeVet sells pet care products,
+ * and some of its plans are made for Prime Pet, a pet store that sells them:
+ * its references can come from any kind of account, and its videos can be the
+ * agency's own idea with no reference at all (the user's choice, 2026-12-17).
+ */
+const PET_THEMES = ['dermevet']
+const ORIGINAL_THEMES = ['dermevet']
+const isPet = (client: Row) => PET_THEMES.includes(client.theme)
+/** A video with no link, where the client allows one: the agency's own idea. */
+const isOriginal = (client: Row, video: Row) => ORIGINAL_THEMES.includes(client.theme) && !String(video.link ?? '').trim()
+
+/** Turns the restaurant wording of a prompt into a pet business's. */
+const forPet = (text: string) =>
+  text
+    .replace("for a restaurant or café's content plan", 'for the content plan of a pet store and pet products business')
+    .replace('sends to a restaurant or café', 'sends to a pet store and pet products business')
+    .replace(
+      'a dish, a price, an address, a landmark, opening hours or an ingredient story',
+      'a product, a price, an address, a landmark, opening hours, a health or medical claim or a product claim',
+    )
+    .replace('Placeholders such as "a dish of your choice" or "the dish of the day" are fine.', 'Placeholders such as "a product of your choice" or "a calm dog" are fine.')
+    .replace('no dish, price, address, landmark, ingredient story, person or time', 'no product, price, address, landmark, health or product claim, person or time')
+    .replace('("um prato à vossa escolha")', '("um produto à vossa escolha")')
+
+/** Added to the review of a pet business's video. */
+const PET_REFERENCES = `
+
+This client is a pet store and pet products business, not a restaurant or café. References can come from any kind of account: a restaurant, a café, another shop, a pet owner, a creator. Judge only whether the idea can be made for this client, with its products, its shop and its pets. Never refuse, and never warn, because the reference is not about pets or is not from a pet business.`
+
+/** Added to the review of a video that is the agency's own idea. */
+const ORIGINAL_REVIEW = `
+
+This video has NO reference: it is the agency's own idea, so it has no link and no picture. Never refuse "link" and never warn "low_likes" or "not_business". Judge the description and the analysis on their own, exactly as strictly: the description must still say what is filmed and how (rule 3), and the analysis must still say why people will watch, rewatch, comment or share it (rule 4). Leave "account" and "metric" empty.`
+
+/** The summary's needs, for a pet business. */
+const PET_NEEDS = `- needs: combine what every video needs ("Precisamos de ...") into short items of at most about 45 characters, each with the numbers of the videos that use it. "pessoas": the people and animals (the shop assistant, a calm dog, the manager...). "produtos": products, food, accessories and props. "espaco": the places in the shop (the counter, the shelves, the entrance, the floor...). Merge items that are the same thing; at most 6 items per group; quantities as digits; each item starts with a capital letter ("A atendente", "1 cão calmo", "O balcão e a bancada"). Leave out what the agency does itself (voices, music, editing, writing the text).`
+
 const REVIEW_INTRO_VIDEO = `You review one reference video proposed for a restaurant or café's content plan, made by a social media agency in Luanda, Angola. The agency's videographer will recreate the video for the client on one recording day. You get the client's name, rules and known facts; the proposed video (its Instagram link, a screenshot of the post, its purpose and subject tags, an in-depth description and a brief analysis of why it works); the other videos already in this plan; and earlier plans, this client's and other clients'.`
 
 const REVIEW_INTRO_CREATIVE = `You review the creative proposed for a restaurant or café's content plan, made by a social media agency in Luanda, Angola: one reference post that is a still image or a carousel of images, NOT a video. The agency will recreate it for the client on the plan's recording day. You get the client's name, rules and known facts; the proposed creative (its Instagram link, its picture, its purpose and subject tags, an in-depth description and a brief analysis of why it works); the plan's videos; and earlier plans, this client's and other clients'. Below, "the video" means this creative.`
@@ -239,10 +281,13 @@ async function review(db: SupabaseClient, ai: OpenAI, videoId: string, language:
   const warnings: Finding[] = []
   const en = language === 'English'
   const creative = video.kind === 'creative'
+  const original = isOriginal(client, video)
 
-  // The link, checked here rather than guessed at.
-  const code = instagramCode(video.link ?? '')
-  if (!code) {
+  // The link, checked here rather than guessed at. The agency's own idea has none.
+  const code = original ? null : instagramCode(video.link ?? '')
+  if (original) {
+    // Nothing to check: no link, no picture.
+  } else if (!code) {
     refusals.push({
       rule: 'link',
       reason: en ? 'The link is not an Instagram post or reel.' : 'O link não é de uma publicação ou reel do Instagram.',
@@ -310,7 +355,7 @@ ${history.map((h, i) => `[H${i + 1}] ${h.mine ? 'THIS CLIENT' : h.client}, ${h.w
 Recording: ${batch.recording_date ?? 'date not set'}, ${plan.recording_time ?? 'time not set'}, ${plan.location ?? client.default_location ?? ''}
 
 ${creative ? 'Proposed creative (an image or carousel post, not a video):' : `Proposed video ${video.position}:`}
-Link: ${video.link}
+Link: ${original ? "none: the agency's own idea, with no reference" : video.link}
 Purpose: ${video.purpose ?? '(not set)'}
 Subject: ${video.subject ?? '(not set)'}
 Description:
@@ -328,7 +373,9 @@ ${[...refusals.map((r) => `- ${r.rule}: ${r.reason}`), ...warnings.map((w) => `-
   // What the picture is, and what the lookup already knows.
   const looked = video.lookup?.status === 'ok' ? video.lookup : null
   const slides = Number(looked?.slides) || 0
-  const imageNote = creative
+  const imageNote = original
+    ? 'There is no image: the idea is the agency\'s own.'
+    : creative
     ? video.cover_source === 'cover'
       ? `The attached image is the post's own picture${slides > 1 ? ` (the first of a carousel of ${slides})` : ''}, not a screenshot.${
           looked ? ` Looked up: account "${looked.username ?? ''}", ${looked.likesHidden ? 'likes hidden' : `${looked.likes ?? '?'} likes`}.` : ''
@@ -340,7 +387,7 @@ ${[...refusals.map((r) => `- ${r.rule}: ${r.reason}`), ...warnings.map((w) => `-
         }`
       : 'The attached image is a SCREENSHOT of the post.'
   const content: Row[] = [{ type: 'text', text: `${userText}\n\n${imageNote}` }]
-  if (!creative && looked?.isVideo === false && !refusals.some((r) => r.rule === 'link')) {
+  if (!original && !creative && looked?.isVideo === false && !refusals.some((r) => r.rule === 'link')) {
     refusals.push({
       rule: 'link',
       reason: en ? 'This post is not a video.' : 'Esta publicação não é um vídeo.',
@@ -352,15 +399,17 @@ ${[...refusals.map((r) => `- ${r.rule}: ${r.reason}`), ...warnings.map((w) => `-
       const b64 = encodeBase64(new Uint8Array(await blob.arrayBuffer()))
       content.push({ type: 'image_url', image_url: { url: `data:${blob.type || 'image/jpeg'};base64,${b64}` } })
     }
-  } else {
+  } else if (!original) {
     content[0].text += '\n\nNo screenshot was attached.'
   }
 
-  const out = await ask(ai, REVIEW_SYSTEM(language, creative), content)
+  const pet = isPet(client)
+  const system = REVIEW_SYSTEM(language, creative)
+  const out = await ask(ai, (pet ? forPet(system) + PET_REFERENCES : system) + (original ? ORIGINAL_REVIEW : ''), content)
   const seen = new Set(refusals.map((r) => r.rule))
   for (const r of (out.refusals ?? []) as (Finding & { ref?: string })[]) {
     if (!r?.reason) continue
-    if (r.rule === 'link' && seen.has('link')) continue
+    if (r.rule === 'link' && (seen.has('link') || original)) continue
     if (r.rule === 'repeat' && seen.has('repeat')) continue
     if (r.rule === 'repeat') {
       // Checked, not trusted: a repeat has to be this client's own earlier
@@ -376,11 +425,15 @@ ${[...refusals.map((r) => `- ${r.rule}: ${r.reason}`), ...warnings.map((w) => `-
     refusals.push({ rule: String(r.rule ?? ''), reason: String(r.reason) })
   }
   for (const w of (out.warnings ?? []) as Finding[]) {
-    if (w?.message) warnings.push({ kind: String(w.kind ?? ''), message: String(w.message) })
+    if (!w?.message) continue
+    // A pet business's references can be from anyone; an own idea has no reference.
+    if ((pet || original) && w.kind === 'not_business') continue
+    if (original && w.kind === 'low_likes') continue
+    warnings.push({ kind: String(w.kind ?? ''), message: String(w.message) })
   }
 
   const verdict = { refusals, warnings, reviewedAt: new Date().toISOString() }
-  const found = { account: String(out.account ?? '').trim(), metric: String(out.metric ?? '').trim() }
+  const found = original ? { account: '', metric: '' } : { account: String(out.account ?? '').trim(), metric: String(out.metric ?? '').trim() }
 
   if (refusals.length) {
     const patch = {
@@ -1020,9 +1073,11 @@ async function driveFolder(db: SupabaseClient, batchId: string) {
 async function rewriteAndSave(db: SupabaseClient, ai: OpenAI, videoId: string, extra: Row) {
   const { video, client, siblings } = await context(db, videoId)
   const creative = video.kind === 'creative'
+  const rewriteSystem = isPet(client) ? forPet(REWRITE_SYSTEM) : REWRITE_SYSTEM
+  const original = isOriginal(client, video)
   const out = await ask(
     ai,
-    creative ? REWRITE_SYSTEM + REWRITE_CREATIVE : REWRITE_SYSTEM,
+    creative ? rewriteSystem + REWRITE_CREATIVE : rewriteSystem,
     [
       {
         type: 'text',
@@ -1031,7 +1086,7 @@ async function rewriteAndSave(db: SupabaseClient, ai: OpenAI, videoId: string, e
 ${creative ? "This is the plan's creative: an image or carousel post, not a video." : `This is video ${video.position} of the plan.`}
 Purpose: ${video.purpose ?? ''}
 Subject: ${video.subject ?? ''}
-Reference account: ${extra.account ?? video.account ?? ''}
+${original ? "No reference: the agency's own idea." : `Reference account: ${extra.account ?? video.account ?? ''}`}
 
 Description:
 ${video.description}
@@ -1076,9 +1131,12 @@ async function summary(db: SupabaseClient, ai: OpenAI, planId: string) {
   const ready = videos.filter((v) => v.kind !== 'creative' && v.status === 'approved' && v.title)
   if (!ready.length) throw new Error('No approved videos to summarise yet.')
 
+  // A pet business's first page: its own words, and its own kind of needs.
+  const needsLine = SUMMARY_SYSTEM.slice(SUMMARY_SYSTEM.indexOf('- needs:'))
+  const summarySystem = isPet(client) ? forPet(SUMMARY_SYSTEM).replace(needsLine, PET_NEEDS) : SUMMARY_SYSTEM
   const out = await ask(
     ai,
-    SUMMARY_SYSTEM,
+    summarySystem,
     [
       {
         type: 'text',

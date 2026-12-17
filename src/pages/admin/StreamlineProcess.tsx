@@ -149,6 +149,15 @@ function BatchFlow({
   const allPlanVideos = useStreamlineStore((s) => s.planVideos)
   const planVideos = plan ? allPlanVideos.filter((v) => v.planId === plan.id) : []
   const planApproved = planVideos.filter((v) => v.status === 'approved').length
+  // Someone has put something in the builder: until then its button is faded.
+  const planStarted =
+    !!plan &&
+    (!!plan.pdfPath ||
+      !!plan.summary.trim() ||
+      !!plan.note.trim() ||
+      planVideos.some(
+        (v) => !!v.link.trim() || !!v.screenshotPath || !!v.purpose || !!v.subject || !!v.description.trim() || !!v.analysis.trim(),
+      ))
   /** The content plan's reference video for each number, to compare with the new one. */
   const referenceOf = (position: number) => planVideos.find((p) => p.position === position)?.link || null
   const navigate = useNavigate()
@@ -265,8 +274,11 @@ function BatchFlow({
                 : t('cp_noPlan')}
             </p>
           )}
-          {/* Bold only when the content plan is the step being worked on. */}
-          <button onClick={openBuilder} className={stateOf(1) === 'current' ? primaryBtn : secondaryBtn}>
+          {/* Bold only when the content plan is the step being worked on; faded until anything is in it. */}
+          <button
+            onClick={openBuilder}
+            className={`${stateOf(1) === 'current' ? primaryBtn : secondaryBtn} ${planStarted ? '' : 'opacity-45 hover:opacity-100'}`}
+          >
             <FileText size={13} />
             {t('cp_openBuilder')}
           </button>

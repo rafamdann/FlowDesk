@@ -44,6 +44,13 @@ const ALT_DESIGN: Partial<Record<PlanTheme, { id: PlanTheme; label: string }>> =
   dermevet: { id: 'primepet', label: 'Prime Pet' },
 }
 
+/**
+ * Clients whose videos may have no reference at all: the agency's own idea,
+ * with only a description and why it works (DermeVet, the user's choice). The
+ * AI judges those as strictly; the content-plan function has the same list.
+ */
+const ORIGINAL_OK: PlanTheme[] = ['dermevet']
+
 const inputCls =
   'w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30'
 const labelCls = 'block text-[11px] font-medium text-text-muted mb-1'
@@ -421,6 +428,14 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
     return plan?.design ?? client?.theme ?? null
   })
   const lists = designLists(design)
+  const clientTheme = useStreamlineStore((s) => {
+    const plan = s.plans.find((p) => p.id === video.planId)
+    const batch = plan ? s.batches.find((b) => b.id === plan.batchId) : undefined
+    return (batch ? s.clients.find((c) => c.id === batch.clientId)?.theme : null) ?? null
+  })
+  const linkOptional = !!clientTheme && ORIGINAL_OK.includes(clientTheme)
+  // No link where it is allowed: the agency's own idea.
+  const original = linkOptional && !video.link.trim()
   // A new Instagram link is looked up straight away: cover, account, likes.
   const autoTried = useRef(false)
   useEffect(() => {
@@ -437,7 +452,8 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
   }
 
   const ready =
-    !!video.link.trim() && !!video.screenshotPath && !!video.purpose && !!video.subject && !!video.description.trim() && !!video.analysis.trim()
+    (original || (!!video.link.trim() && !!video.screenshotPath)) &&
+    !!video.purpose && !!video.subject && !!video.description.trim() && !!video.analysis.trim()
   const refusals = video.verdict?.refusals ?? []
   const warnings = video.verdict?.warnings ?? []
   const showFinal = video.status === 'approved' || !!video.title
@@ -470,7 +486,7 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
         <div className="flex-1 min-w-0 space-y-2.5">
           <div className="grid grid-cols-1 md:grid-cols-[1fr_150px_150px] gap-2">
             <label>
-              <span className={labelCls}>{t('cp_link')}</span>
+              <span className={labelCls}>{t(linkOptional ? 'cp_linkOptional' : 'cp_link')}</span>
               <div className="flex items-center gap-1">
                 <SavedField
                   value={video.link}
@@ -517,6 +533,7 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
             </button>
           )}
 
+          {original && <p className="text-[11px] text-text-muted">{t('cp_originalHint')}</p>}
           <label className="block">
             <span className={labelCls}>{t('cp_description')}</span>
             <SavedField multiline rows={4} value={video.description} onSave={(v) => save({ description: v })} />
@@ -554,7 +571,7 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
                 onClick={() => runAi('review', video.id, lang)}
                 disabled={!ready || !!busy}
                 className={btnPrimary}
-                title={ready ? undefined : t('cp_reviewNeeds')}
+                title={ready ? undefined : t(linkOptional ? 'cp_reviewNeedsOriginal' : 'cp_reviewNeeds')}
               >
                 <Sparkles size={13} />
                 {t('cp_review')}
@@ -566,7 +583,9 @@ function VideoSlot({ video, lang, autoLookup }: { video: StreamlinePlanVideo; la
                 {t('cp_approveAnyway')}
               </button>
             )}
-            {!ready && video.status === 'draft' && <span className="text-[11px] text-text-subtle">{t('cp_reviewNeeds')}</span>}
+            {!ready && video.status === 'draft' && (
+              <span className="text-[11px] text-text-subtle">{t(linkOptional ? 'cp_reviewNeedsOriginal' : 'cp_reviewNeeds')}</span>
+            )}
           </div>
 
           {/* What goes in the PDF: the AI's rewrite, still editable. */}

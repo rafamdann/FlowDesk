@@ -406,7 +406,7 @@ const DESIGNS: Record<PlanTheme, Design> = {
     donut: ['#0F8B8D', '#0B3C49', '#7FD1C3', '#F4A6A0', '#5FA8A0', '#5F5B57', '#B9E4DC'],
     centre: '#0F8B8D', pageNumber: '#0F8B8D', rule: '#DDDDDD', headingPageNumber: true,
     detailLabel: '#5F5B57', detailValue: '#1D2B30', needsLabel: '#1D2B30', legendTitle: '#5F5B57',
-    refColor: '#0B3C49', legendNumber: '#0B3C49',
+    refColor: '#0B3C49', legendNumber: '#0B3C49', originalFrame: true,
     m: {
       legendDot: 9.7, legendRight: 34, donutTop: 13.4, bulletSize: 4.5, textRight: 3.2,
       contentTop: 37.5, headingBottom: 14.3, bodyLineHeight: 1.593, headingTop: 12.5,
