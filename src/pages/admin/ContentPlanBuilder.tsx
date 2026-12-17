@@ -51,6 +51,17 @@ const ALT_DESIGN: Partial<Record<PlanTheme, { id: PlanTheme; label: string }>> =
  */
 const ORIGINAL_OK: PlanTheme[] = ['dermevet']
 
+/**
+ * Clients whose plans can be exported part-finished (DermeVet, both its builds:
+ * the user's choice, 2026-12-17). Only finished videos go in, the creative only
+ * when finished, and page 1 can be written once any video is approved. Every
+ * other client's plan needs everything approved first.
+ */
+const PARTIAL_OK: PlanTheme[] = ['dermevet']
+
+/** A video, or the creative, with everything its PDF page shows. */
+const finished = (v: StreamlinePlanVideo) => v.status === 'approved' && !!v.title && !!v.idea && !!v.why && !!v.needs && !!v.purpose
+
 const inputCls =
   'w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-primary/30'
 const labelCls = 'block text-[11px] font-medium text-text-muted mb-1'
@@ -216,7 +227,7 @@ export function ContentPlanBuilder() {
           ))}
           {creative && <VideoSlot key={creative.id} video={creative} lang={lang} autoLookup={!plan.imported} />}
 
-          <PageOneCard plan={plan} videos={videos} />
+          <PageOneCard plan={plan} videos={videos} partial={!!client.theme && PARTIAL_OK.includes(client.theme)} />
           <PdfCard
             client={client}
             plan={plan}
@@ -708,12 +719,15 @@ const parseVideos = (s: string) =>
     .filter((n) => Number.isInteger(n) && n > 0)
     .sort((a, b) => a - b)
 
-function PageOneCard({ plan, videos }: { plan: StreamlinePlan; videos: StreamlinePlanVideo[] }) {
+function PageOneCard({ plan, videos, partial }: { plan: StreamlinePlan; videos: StreamlinePlanVideo[]; partial: boolean }) {
   const { t } = useT()
   const updatePlan = useStreamlineStore((s) => s.updatePlan)
   const runAi = useStreamlineStore((s) => s.runAi)
   const busy = useStreamlineStore((s) => s.busy[plan.id])
-  const allApproved = videos.length > 0 && videos.every((v) => v.status === 'approved' && v.title)
+  // Every video approved, or, where a plan can be part-finished, at least one: the AI writes from the approved ones.
+  const allApproved = partial
+    ? videos.some((v) => v.status === 'approved' && v.title)
+    : videos.length > 0 && videos.every((v) => v.status === 'approved' && v.title)
   const needs: PlanNeeds = plan.needs ?? { pessoas: [], produtos: [], espaco: [] }
 
   const saveNeeds = (key: keyof PlanNeeds, items: NeedItem[]) => updatePlan(plan.id, { needs: { ...needs, [key]: items } })
@@ -726,7 +740,7 @@ function PageOneCard({ plan, videos }: { plan: StreamlinePlan; videos: Streamlin
           onClick={() => runAi('summary', plan.id)}
           disabled={!allApproved || !!busy}
           className={btnPrimary}
-          title={allApproved ? undefined : t('cp_summaryNeeds')}
+          title={allApproved ? undefined : t(partial ? 'cp_summaryNeedsOne' : 'cp_summaryNeeds')}
         >
           {busy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
           {busy ? t('cp_writing') : t('cp_writeSummary')}
@@ -809,13 +823,17 @@ function PdfCard({
   const [building, setBuilding] = useState(false)
   const [buildError, setBuildError] = useState<string | null>(null)
 
-  const items = creative ? [...videos, creative] : videos
+  const partial = !!client.theme && PARTIAL_OK.includes(client.theme)
+  const all = creative ? [...videos, creative] : videos
+  // Part-finished: only what is finished goes in; a missing video's page and an unfinished creative's are left out.
+  const items = partial ? all.filter(finished) : all
+  const skipped = partial ? all.filter((v) => !finished(v)) : []
   const canBuild =
     !!client.theme &&
     !!plan.summary.trim() &&
-    videos.length >= (plan.imported ? 1 : PLAN_SIZE) &&
-    (plan.imported || !!creative) &&
-    items.every((v) => v.status === 'approved' && v.title && v.idea && v.why && v.needs && v.purpose)
+    (partial
+      ? items.some((v) => v.kind !== 'creative')
+      : videos.length >= (plan.imported ? 1 : PLAN_SIZE) && (plan.imported || !!creative) && items.every(finished))
 
   const updatePlan = useStreamlineStore((s) => s.updatePlan)
   // The design this plan is exported in: the client's own, or its second one.
@@ -922,12 +940,20 @@ function PdfCard({
             </button>
           </>
         )}
-        <button onClick={build} disabled={!canBuild || building} className={btnPrimary} title={canBuild ? undefined : t('cp_buildNeeds')}>
+        <button onClick={build} disabled={!canBuild || building} className={btnPrimary} title={canBuild ? undefined : t(partial ? 'cp_buildNeedsOne' : 'cp_buildNeeds')}>
           {building ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />}
           {building ? t('cp_building') : plan.pdfPath ? t('cp_rebuildPdf') : t('cp_buildPdf')}
         </button>
       </div>
-      {!canBuild && <p className="mt-2 text-[11px] text-text-subtle">{t('cp_buildNeeds')}</p>}
+      {!canBuild && <p className="mt-2 text-[11px] text-text-subtle">{t(partial ? 'cp_buildNeedsOne' : 'cp_buildNeeds')}</p>}
+      {canBuild && skipped.length > 0 && (
+        <p className="mt-2 text-[11px] text-text-muted">
+          {t('cp_leftOut').replace(
+            '{list}',
+            skipped.map((v) => (v.kind === 'creative' ? t('cp_creative') : String(v.position))).join(', '),
+          )}
+        </p>
+      )}
       {plan.pdfBuiltAt && (
         <p className="mt-2 text-[11px] text-text-muted">
           {t('cp_builtOn').replace('{date}', format(parseISO(plan.pdfBuiltAt), 'd MMM, HH:mm', dateLocale))}
