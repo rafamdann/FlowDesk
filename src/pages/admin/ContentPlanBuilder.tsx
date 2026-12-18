@@ -11,7 +11,7 @@ import { designLists } from '../../components/streamline/designLists'
 import type { TranslationKey } from '../../i18n/translations'
 import {
   useStreamlineStore, PLAN_SIZE, type NeedItem, type PlanNeeds, type PlanTheme, type StreamlineClient,
-  type StreamlinePlan, type StreamlinePlanVideo,
+  type StreamlinePlan, type StreamlinePlanVideo, type LinkedInPost,
 } from '../../store/streamlineStore'
 
 // What each video is for, and what it shows: fixed lists, so the PDF's
@@ -226,6 +226,7 @@ export function ContentPlanBuilder() {
             <VideoSlot key={v.id} video={v} lang={lang} autoLookup={!plan.imported} />
           ))}
           {creative && <VideoSlot key={creative.id} video={creative} lang={lang} autoLookup={!plan.imported} />}
+          <LinkedInCard plan={plan} />
 
           <PageOneCard plan={plan} videos={videos} partial={!!client.theme && PARTIAL_OK.includes(client.theme)} />
           <PdfCard
@@ -719,6 +720,31 @@ const parseVideos = (s: string) =>
     .filter((n) => Number.isInteger(n) && n > 0)
     .sort((a, b) => a - b)
 
+/** The plan's four LinkedIn posts: a title, and what the image shows and what the post is about. */
+function LinkedInCard({ plan }: { plan: StreamlinePlan }) {
+  const { t } = useT()
+  const updatePlan = useStreamlineStore((s) => s.updatePlan)
+  const posts: LinkedInPost[] = Array.from({ length: 4 }, (_, i) => plan.linkedin[i] ?? { title: '', description: '' })
+  const save = (i: number, patch: Partial<LinkedInPost>) =>
+    updatePlan(plan.id, { linkedin: posts.map((p, j) => (j === i ? { ...p, ...patch } : p)) })
+
+  return (
+    <section className="bg-surface rounded-xl border border-border p-4">
+      <h2 className="text-sm font-semibold text-text-main">LinkedIn</h2>
+      <p className="mt-0.5 mb-3 text-[11px] text-text-muted">{t('cp_linkedinHint')}</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {posts.map((p, i) => (
+          <div key={i} className="rounded-lg border border-border p-3 space-y-2">
+            <p className="text-xs font-semibold text-text-main">{t('cp_linkedinPost').replace('{n}', String(i + 1))}</p>
+            <SavedField value={p.title} onSave={(v) => save(i, { title: v })} placeholder={t('cp_linkedinTitle')} />
+            <SavedField multiline rows={3} value={p.description} onSave={(v) => save(i, { description: v })} placeholder={t('cp_linkedinDesc')} />
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function PageOneCard({ plan, videos, partial }: { plan: StreamlinePlan; videos: StreamlinePlanVideo[]; partial: boolean }) {
   const { t } = useT()
   const updatePlan = useStreamlineStore((s) => s.updatePlan)
@@ -889,6 +915,7 @@ function PdfCard({
         note: plan.note,
         needs: plan.needs,
         videos: withFrames,
+        linkedin: plan.linkedin.filter((p) => p.title.trim() || p.description.trim()),
       })
       await savePdf(plan.id, blob, planFileName(pdfName, month, half))
     } catch (e) {

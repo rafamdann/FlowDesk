@@ -513,6 +513,8 @@ export interface PdfPlan {
   note: string
   needs: PlanNeeds | null
   videos: PdfVideo[]
+  /** The LinkedIn posts with anything in them, for the last page. */
+  linkedin?: { title: string; description: string }[]
 }
 
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -981,6 +983,43 @@ function frameBox(v: PdfVideo): { w: number; h: number; cover: boolean } {
   return { w: Math.round(FRAME_H * ratio * 10) / 10, h: FRAME_H, cover: false }
 }
 
+/** The plan's LinkedIn posts: a heading as the creative's, then each post's number, title and description. */
+function LinkedInPosts({ d, posts }: { d: Design; posts: { title: string; description: string }[] }) {
+  return (
+    <View>
+      <HeadingTitle d={d}>LinkedIn</HeadingTitle>
+      <View style={{ marginTop: 16 }}>
+        {posts.map((p, i) => (
+          <View key={i} wrap={false} style={{ flexDirection: 'row', marginTop: i === 0 ? 0 : 13 }}>
+            <Text
+              style={{ width: 28, marginTop: -6.9, fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 20, lineHeight: 1, color: d.accent, ...slant(d) }}
+            >
+              {i + 1}
+            </Text>
+            <View style={{ flex: 1 }}>
+              {p.title.trim() ? (
+                <Text style={{ fontFamily: d.headingFont, fontWeight: d.headingWeight, fontSize: 13, color: d.heading, ...slant(d) }}>
+                  {d.upper ? p.title.trim().toUpperCase() : p.title.trim()}
+                </Text>
+              ) : null}
+              {p.description.trim() ? (
+                <Text
+                  style={{
+                    fontFamily: d.body, fontSize: size(d, 'para'), lineHeight: size(d, 'paraLineHeight'), color: d.text,
+                    marginTop: p.title.trim() ? 4 : 0,
+                  }}
+                >
+                  {p.description.trim()}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  )
+}
+
 /** Prime Pet's card for a video written from scratch: a paw, "Roteiro original" and the brand. */
 function OriginalCard({ d, w, h, brand }: { d: Design; w: number; h: number; brand: string }) {
   const cx = w / 2
@@ -1162,6 +1201,7 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
   const d = DESIGNS[plan.theme]
   const videos = plan.videos.filter((v) => v.kind !== 'creative').sort((a, b) => a.position - b.position)
   const creative = plan.videos.find((v) => v.kind === 'creative')
+  const linkedin = (plan.linkedin ?? []).filter((p) => p.title.trim() || p.description.trim())
   const total = videos.length
 
   // Purposes, largest group first, then in the order they first appear.
@@ -1342,7 +1382,7 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
         </Page>
       ))}
 
-      {/* O criativo: its own page after the videos, laid out as a video. */}
+      {/* O criativo: its own page after the videos, laid out as a video, with the LinkedIn posts under it. */}
       {creative && (
         <Page size="A4" style={pageStyle}>
           <Image src={abs('/streamline/innoweb-wide.png')} style={{ position: 'absolute', top: 45, left: 407, width: 137, height: 34 }} />
@@ -1350,6 +1390,22 @@ function PlanDocument({ plan }: { plan: PdfPlan }) {
             <HeadingTitle d={d}>O criativo</HeadingTitle>
           </View>
           <VideoBlock d={d} v={creative} top={143} brand={plan.clientName} />
+          {linkedin.length > 0 && (
+            <View style={{ position: 'absolute', top: 440, left: X0, right: 595.28 - X1 }}>
+              <LinkedInPosts d={d} posts={linkedin} />
+            </View>
+          )}
+          <PageNumber d={d} />
+        </Page>
+      )}
+
+      {/* No creative: the LinkedIn posts on a page of their own. */}
+      {!creative && linkedin.length > 0 && (
+        <Page size="A4" style={pageStyle}>
+          <Image src={abs('/streamline/innoweb-wide.png')} style={{ position: 'absolute', top: 45, left: 407, width: 137, height: 34 }} />
+          <View style={{ position: 'absolute', top: 92, left: X0, right: 595.28 - X1 }}>
+            <LinkedInPosts d={d} posts={linkedin} />
+          </View>
           <PageNumber d={d} />
         </Page>
       )}

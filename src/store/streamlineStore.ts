@@ -39,6 +39,12 @@ export interface PlanNeeds {
 }
 
 /** A batch's content plan. See 20261210040000_streamline_content_plans.sql. */
+/** One of a plan's four LinkedIn posts: its title, and what its image shows and what it is about. */
+export interface LinkedInPost {
+  title: string
+  description: string
+}
+
 export interface StreamlinePlan {
   id: string
   batchId: string
@@ -53,6 +59,8 @@ export interface StreamlinePlan {
   imported: boolean
   /** The PDF's design where it is not the client's own (DermeVet's plans in Prime Pet's); null is the client's. */
   design: PlanTheme | null
+  /** The four LinkedIn posts, typed in the builder; empty ones are left off the PDF. */
+  linkedin: LinkedInPost[]
 }
 
 export interface Finding {
@@ -247,6 +255,7 @@ const toPlan = (r: any): StreamlinePlan => ({
   pdfBuiltAt: r.pdf_built_at,
   imported: !!r.imported,
   design: r.design ?? null,
+  linkedin: Array.isArray(r.linkedin) ? r.linkedin : [],
 })
 const toPlanVideo = (r: any): StreamlinePlanVideo => ({
   id: r.id,
@@ -346,7 +355,7 @@ const clientColumns: Record<keyof ClientPatch, string> = {
   theme: 'theme',
 }
 
-export type PlanPatch = Partial<Pick<StreamlinePlan, 'recordingTime' | 'location' | 'videographer' | 'note' | 'summary' | 'needs' | 'design'>>
+export type PlanPatch = Partial<Pick<StreamlinePlan, 'recordingTime' | 'location' | 'videographer' | 'note' | 'summary' | 'needs' | 'design' | 'linkedin'>>
 const planColumns: Record<keyof PlanPatch, string> = {
   recordingTime: 'recording_time',
   location: 'location',
@@ -355,6 +364,7 @@ const planColumns: Record<keyof PlanPatch, string> = {
   summary: 'summary',
   needs: 'needs',
   design: 'design',
+  linkedin: 'linkedin',
 }
 
 export type PlanVideoPatch = Partial<
